@@ -259,11 +259,7 @@ func (s *Service) applyBackupInterval(ctx context.Context, chatID int64, raw str
 }
 
 func (s *Service) startBackupIntervalInput(ctx context.Context, chatID int64) {
-	s.mu.Lock()
-	state := s.adminInput[chatID]
-	state.step = adminInputBackupInterval
-	s.adminInput[chatID] = state
-	s.mu.Unlock()
+	s.setAdminInputStep(chatID, adminInputBackupInterval)
 	_ = s.bot.SendPlain(ctx, chatID, fmt.Sprintf(
 		i18n.T("Введите интервал резервного копирования в днях (целое от 1 до %d):"), maxBackupIntervalDays))
 }
@@ -273,16 +269,14 @@ func (s *Service) consumeBackupInterval(ctx context.Context, chatID int64, text 
 		// Keep the input step so the admin can correct the value in place.
 		return true
 	}
-	s.mu.Lock()
-	delete(s.adminInput, chatID)
-	s.mu.Unlock()
+	s.clearAdminInput(chatID)
 	return true
 }
 
 // cmdBackup handles the /backup admin command: an immediate one-off backup
 // sent only to the requesting admin, independent of the schedule and stamp.
 func (s *Service) cmdBackup(ctx context.Context, chatID int64) {
-	err := s.AdminSendBackup(ctx, chatID)
+	err := s.sendBackupToAdmin(ctx, chatID)
 	switch {
 	case err == nil:
 		return
@@ -303,10 +297,7 @@ func (s *Service) cmdBackup(ctx context.Context, chatID int64) {
 // requesting admin's Telegram chat. It is shared by /backup, the Telegram
 // admin-menu callback, the authenticated Mini App admin endpoint, and the
 // mandatory pre-update backup.
-func (s *Service) AdminSendBackup(ctx context.Context, telegramID int64) error {
-	if err := s.adminGuard(telegramID); err != nil {
-		return err
-	}
+func (s *Service) sendBackupToAdmin(ctx context.Context, telegramID int64) error {
 	if s.dryRun {
 		return ErrBackupDryRun
 	}
