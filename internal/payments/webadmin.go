@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Nakedjustice/remnaWake/internal/i18n"
 	"github.com/Nakedjustice/remnaWake/internal/store"
@@ -881,6 +882,99 @@ func (s *Service) adminDeletePaymentRequest(ctx context.Context, reqID int64) er
 		return ErrRequestNotFound
 	}
 	return nil
+}
+
+// WebManualPaymentResult reports the recorded payment id and, when the admin
+// opted to also extend the panel subscription, the resulting expiry date.
+type WebManualPaymentResult struct {
+	ID          int64  `json:"id"`
+	Extended    bool   `json:"extended"`
+	NewExpireAt string `json:"new_expire_at,omitempty"` // DD.MM.YYYY
+}
+
+const (
+	manualPaymentMaxMonths = 60
+	manualPaymentMaxPrice  = 10_000_000
+	manualPaymentMaxPastYr = 5
+)
+
+func parseManualPaidAt(raw string, now time.Time) (time.Time, error) {
+	nowUTC := now.UTC()
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nowUTC, nil
+	}
+	d, err := parseInfraDate(raw)
+	if err != nil || d.IsZero() {
+		return time.Time{}, ErrBadInput
+	}
+	if d.After(nowUTC.AddDate(0, 0, 1)) || d.Before(nowUTC.AddDate(-manualPaymentMaxPastYr, 0, 0)) {
+		return time.Time{}, ErrBadInput
+	}
+	if d.Format("2006-01-02") == nowUTC.Format("2006-01-02") {
+		return nowUTC, nil
+	}
+	ts := time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, time.UTC)
+	if ts.After(nowUTC) {
+		return nowUTC, nil
+	}
+	return ts, nil
+}
+
+// adminRecordManualPayment records an out-of-band payment made outside the bot
+// so it counts in revenue statistics, analytics and payment history. When
+// in.ExtendSubscription is true, the user's panel expiry is also extended by
+// in.Months before inserting the confirmed ledger row.
+func (s *Service) adminRecordManualPayment(ctx context.Context, actorID int64, in AdminManualPaymentInput) (*WebManualPaymentResult, error) {
+	username := strings.TrimSpace(in.Username)
+	if username == "" || in.Months < 1 || in.Months > manualPaymentMaxMonths || in.Price < 1 || in.Price > manualPaymentMaxPrice {
+		return nil, ErrBadInput
+	}
+	now := s.now()
+	paidAt, err := parseManualPaidAt(in.PaidAt, now)
+	if err != nil {
+		return nil, err
+	}
+	sub, err := s.findManagedUser(ctx, username)
+	if err != nil {
+		return nil, err
+	}
+
+	expireAt := sub.ExpireAt
+	res := &WebManualPaymentResult{Extended: in.ExtendSubscription}
+	if in.ExtendSubscription {
+		base := sub.ExpireAt
+		if base.Before(now) {
+			base = now
+		}
+		newExpire := base.AddDate(0, in.Months, 0)
+		if err := s.updateUser(ctx, sub.RemnawaveID, UserPatch{ExpireAt: &newExpire}, "manual_payment"); err != nil {
+			return nil, err
+		}
+		expireAt = newExpire
+		res.NewExpireAt = newExpire.Format("02.01.2006")
+	}
+
+	id, err := s.store.CreateConfirmedPaymentRequest(ctx, store.PaymentRequest{
+		RemnawaveID: sub.RemnawaveID,
+		Username:    sub.Username,
+		TelegramID:  sub.TelegramID,
+		Months:      in.Months,
+		Price:       in.Price,
+		ExpireAt:    expireAt,
+		Provider:    ProviderManual,
+		Plan:        store.PlanStandard,
+		Kind:        store.PaymentKindSubscription,
+	}, paidAt)
+	if err != nil {
+		return nil, fmt.Errorf("record manual payment: %w", err)
+	}
+	res.ID = id
+	s.logger.Info("admin recorded manual payment",
+		"admin_id", actorID, "payment_id", id, "user_id", sub.RemnawaveID,
+		"username", sub.Username, "months", in.Months, "price", in.Price,
+		"extended", in.ExtendSubscription)
+	return res, nil
 }
 
 // adminDeleteGiftCode permanently removes a gift code from local history (any

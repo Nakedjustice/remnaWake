@@ -494,6 +494,13 @@ func (f *fakeAdmin) RunAdminOp(_ context.Context, actorID int64, name string, in
 	case "request.reject":
 		rec(adminCall{Name: "reject", A: id()})
 		return nil, f.err
+	case "payment.manual":
+		p := in.(*payments.AdminManualPaymentInput)
+		rec(adminCall{Name: "manual_payment", A: actorID, B: int64(p.Price), Text: fmt.Sprintf("%s:%d:%t:%s", p.Username, p.Months, p.ExtendSubscription, p.PaidAt)})
+		if f.err != nil {
+			return nil, f.err
+		}
+		return &payments.WebManualPaymentResult{ID: 42, Extended: p.ExtendSubscription, NewExpireAt: "01.09.2026"}, nil
 	case "gift_request.confirm":
 		rec(adminCall{Name: "giftconfirm", A: id()})
 		return nil, f.err
@@ -1760,5 +1767,48 @@ func TestHandleAdminServersReorder(t *testing.T) {
 	srvDeny.Handler().ServeHTTP(w, req)
 	if w.Code != 403 {
 		t.Fatalf("non-admin: status = %d, want 403", w.Code)
+	}
+}
+
+func TestHandleAdminManualPayment(t *testing.T) {
+	adm := &fakeAdmin{}
+	srv := newTestServerWithAdmin(&fakeCabinet{}, adm)
+	req := httptest.NewRequest("POST", "/api/admin/payment/manual",
+		strings.NewReader(`{"username":"alice","months":3,"price":900,"extend_subscription":true,"paid_at":"2026-06-15"}`))
+	req.Header.Set("Authorization", validAuth(t))
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("manual payment status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	if len(adm.calls) != 1 || adm.calls[0].Name != "manual_payment" || adm.calls[0].B != 900 || adm.calls[0].Text != "alice:3:true:2026-06-15" {
+		t.Fatalf("calls = %+v", adm.calls)
+	}
+
+	// Payment history accepts provider=manual filter.
+	req = httptest.NewRequest("GET", "/api/admin/payments?provider=manual", nil)
+	req.Header.Set("Authorization", validAuth(t))
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("payments?provider=manual status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{
+		{payments.ErrBadInput, 400},
+		{payments.ErrNotAdmin, 403},
+		{payments.ErrRequestNotFound, 404},
+	} {
+		s := newTestServerWithAdmin(&fakeCabinet{}, &fakeAdmin{err: tc.err})
+		r := httptest.NewRequest("POST", "/api/admin/payment/manual", strings.NewReader(`{"username":"alice","months":1,"price":100}`))
+		r.Header.Set("Authorization", validAuth(t))
+		rw := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rw, r)
+		if rw.Code != tc.want {
+			t.Errorf("err=%v: status = %d, want %d", tc.err, rw.Code, tc.want)
+		}
 	}
 }

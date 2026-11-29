@@ -168,7 +168,7 @@ func validPaymentReportFilter(f WebPaymentFilter) bool {
 		return false
 	}
 	switch f.Provider {
-	case "all", ProviderP2P, ProviderPlatega, ProviderTelegramStars:
+	case "all", ProviderP2P, ProviderPlatega, ProviderTelegramStars, ProviderManual:
 	default:
 		return false
 	}

@@ -284,3 +284,50 @@ func TestRejectPaymentRequest(t *testing.T) {
 		t.Fatalf("confirm after reject must fail: ok=%v err=%v", ok, err)
 	}
 }
+
+func TestCreateConfirmedPaymentRequest(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	paidAt := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	exp := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
+
+	id, err := st.CreateConfirmedPaymentRequest(ctx, PaymentRequest{
+		RemnawaveID: 77,
+		Username:    "offline_user",
+		TelegramID:  0,
+		Months:      1,
+		Price:       350,
+		ExpireAt:    exp,
+		Provider:    "manual",
+	}, paidAt)
+	if err != nil || id == 0 {
+		t.Fatalf("create confirmed: id=%d err=%v", id, err)
+	}
+
+	got, err := st.GetPaymentRequest(ctx, id)
+	if err != nil || got == nil {
+		t.Fatalf("get: %+v err=%v", got, err)
+	}
+	if got.Status != "confirmed" || got.Provider != "manual" || got.ConfirmedAt == nil || !got.ConfirmedAt.Equal(paidAt) || !got.CreatedAt.Equal(paidAt) {
+		t.Fatalf("unexpected row: %+v", got)
+	}
+
+	// Never appears in pending; immediately counts in stats, payment report, and operator analytics.
+	pending, _ := st.ListPaymentRequestsByStatus(ctx, "pending")
+	if len(pending) != 0 {
+		t.Fatalf("pending = %d, want 0", len(pending))
+	}
+	since := paidAt.AddDate(0, 0, -5)
+	stats, err := st.ReadAdminStats(ctx, since)
+	if err != nil || stats.PaymentsConfirmed != 1 || stats.Revenue != 350 {
+		t.Fatalf("stats = %+v err=%v", stats, err)
+	}
+	report, err := st.ReadPaymentReport(ctx, PaymentReportFilter{Since: since, Provider: "manual", Status: "confirmed", Kind: "payment"})
+	if err != nil || report.Total != 1 || report.Analytics.Revenue != 350 {
+		t.Fatalf("report = %+v err=%v", report, err)
+	}
+	analytics, err := st.ReadOperatorAnalytics(ctx, since, paidAt.Add(time.Hour))
+	if err != nil || analytics.Revenue.SubscriptionRevenue != 350 || analytics.Renewals.MonthsAdded != 1 {
+		t.Fatalf("analytics = %+v err=%v", analytics, err)
+	}
+}

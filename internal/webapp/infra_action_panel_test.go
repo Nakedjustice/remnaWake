@@ -74,3 +74,24 @@ func TestInfraServerListFixedOrderAndDragReorder(t *testing.T) {
 		}
 	}
 }
+
+func TestManualPaymentUIContract(t *testing.T) {
+	body, err := staticFS.ReadFile("static/index.html")
+	if err != nil {
+		t.Fatalf("read embedded frontend: %v", err)
+	}
+	src := strings.ReplaceAll(string(body), "\r\n", "\n")
+	for _, want := range []string{
+		"function renderManualPaymentSection(user, onSaved)",
+		"/api/admin/payment/manual",
+		"extend_subscription: extendChk.checked",
+		"if (provider === 'manual') return t('Ручная');",
+		"['manual', paymentProviderLabel('manual')]",
+		"'💵 Записать оплату': '💵 Record payment',",
+		"'Продлить подписку в панели': 'Extend subscription in panel',",
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("mini app manual payment UI is missing %q", want)
+		}
+	}
+}

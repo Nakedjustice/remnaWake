@@ -690,3 +690,95 @@ func TestAdminDeleteInviteRequest(t *testing.T) {
 		t.Fatalf("second delete: err = %v, want ErrRequestNotFound", err)
 	}
 }
+
+func TestAdminRecordManualPayment(t *testing.T) {
+	now := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	curExp := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	finder := &fakeFinder{byName: map[string]*Subscriber{
+		"nobot": {
+			RemnawaveID: 55,
+			Username:    "nobot",
+			TelegramID:  0, // no bot access
+			Status:      "ACTIVE",
+			ExpireAt:    curExp,
+		},
+	}}
+	updater := &fakeUpdater{}
+	svc, _ := newUserCtlService(t, finder, updater)
+	svc.now = func() time.Time { return now }
+	ctx := context.Background()
+
+	// Non-admin is rejected.
+	if _, err := runOp[*WebManualPaymentResult](t, ctx, svc, userTG, "payment.manual", &AdminManualPaymentInput{
+		Username: "nobot", Months: 1, Price: 300, ExtendSubscription: true,
+	}); !errors.Is(err, ErrNotAdmin) {
+		t.Fatalf("non-admin: err = %v, want ErrNotAdmin", err)
+	}
+
+	// Recording with ExtendSubscription=true updates panel expiry and logs confirmed manual payment.
+	res, err := runOp[*WebManualPaymentResult](t, ctx, svc, adminTG, "payment.manual", &AdminManualPaymentInput{
+		Username:           "nobot",
+		Months:             2,
+		Price:              550,
+		ExtendSubscription: true,
+	})
+	if err != nil {
+		t.Fatalf("record extended: %v", err)
+	}
+	if res.ID == 0 || !res.Extended || res.NewExpireAt != "01.09.2026" {
+		t.Fatalf("result = %+v, want extended until 01.09.2026", res)
+	}
+	if len(updater.calls) != 1 || updater.calls[0].ExpireAt == nil || !updater.calls[0].ExpireAt.Equal(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("panel updates = %+v", updater.calls)
+	}
+
+	// Recording with ExtendSubscription=false and backdated date logs to stats only without touching panel.
+	res2, err := runOp[*WebManualPaymentResult](t, ctx, svc, adminTG, "payment.manual", &AdminManualPaymentInput{
+		Username:           "nobot",
+		Months:             1,
+		Price:              300,
+		ExtendSubscription: false,
+		PaidAt:             "2026-06-12",
+	})
+	if err != nil {
+		t.Fatalf("record stats-only: %v", err)
+	}
+	if res2.ID == 0 || res2.Extended || res2.NewExpireAt != "" {
+		t.Fatalf("stats-only result = %+v", res2)
+	}
+	if len(updater.calls) != 1 {
+		t.Fatalf("panel should not be called for stats-only payment, got %d calls", len(updater.calls))
+	}
+
+	// Both payments appear in /stats, filtered payment report, and operator analytics.
+	stats, err := runOp[*WebAdminStats](t, ctx, svc, adminTG, "stats.get", nil)
+	if err != nil || stats.PaymentsConfirmed30d != 2 || stats.Revenue != 850 || stats.TotalRevenue != 850 {
+		t.Fatalf("stats = %+v err=%v", stats, err)
+	}
+	report, err := runOp[*WebPaymentReport](t, ctx, svc, adminTG, "payments.report", &WebPaymentFilter{
+		Days: 30, Status: "confirmed", Provider: ProviderManual, Kind: "payment", Page: 1,
+	})
+	if err != nil || report.Total != 2 || report.Analytics.Revenue != 850 {
+		t.Fatalf("report = %+v err=%v", report, err)
+	}
+
+	// Input validation.
+	for name, in := range map[string]AdminManualPaymentInput{
+		"empty user":  {Username: "", Months: 1, Price: 100},
+		"zero months": {Username: "nobot", Months: 0, Price: 100},
+		"huge months": {Username: "nobot", Months: 61, Price: 100},
+		"zero price":  {Username: "nobot", Months: 1, Price: 0},
+		"bad date":    {Username: "nobot", Months: 1, Price: 100, PaidAt: "not-a-date"},
+		"future date": {Username: "nobot", Months: 1, Price: 100, PaidAt: "2026-06-25"},
+	} {
+		inCopy := in
+		if err := runOpErr(ctx, svc, adminTG, "payment.manual", &inCopy); !errors.Is(err, ErrBadInput) {
+			t.Errorf("%s: err = %v, want ErrBadInput", name, err)
+		}
+	}
+	if err := runOpErr(ctx, svc, adminTG, "payment.manual", &AdminManualPaymentInput{
+		Username: "ghost", Months: 1, Price: 100,
+	}); !errors.Is(err, ErrRequestNotFound) {
+		t.Fatalf("unknown user: err = %v, want ErrRequestNotFound", err)
+	}
+}

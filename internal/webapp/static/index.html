@@ -448,6 +448,10 @@
   .admin-field { display: block; min-width: 0; }
   .admin-field-label { display: block; color: var(--hint); font-size: 12px; font-weight: 700; }
   .admin-field input, .admin-field select { margin-top: 4px; }
+  .manual-pay-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+  .manual-pay-presets button { width: auto; flex: none; margin: 0; padding: 6px 10px; border-radius: 10px; font-size: 12.5px; }
+  .manual-pay-check { display: flex; align-items: center; gap: 9px; margin: 10px 0 4px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+  .manual-pay-check input[type="checkbox"] { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); }
   .admin-list-row { display: flex; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid var(--border); }
   .admin-list-row:first-of-type { border-top: 0; }
   .admin-list-copy { flex: 1; min-width: 0; }
@@ -925,6 +929,19 @@ const EN = {
   'Включите один или несколько способов. Если включено больше одного — пользователь выбирает при оплате.': 'Enable one or more methods. If more than one is enabled, the user chooses at checkout.',
   'Platega (СБП/карта)': 'Platega (SBP/card)',
   'Telegram Stars': 'Telegram Stars',
+  'Ручная': 'Manual',
+  '💵 Записать оплату': '💵 Record payment',
+  'Для оплат мимо бота — попадёт в статистику и историю платежей.': 'For payments sent outside the bot — counts in revenue stats and payment history.',
+  'Месяцев': 'Months',
+  'Сумма': 'Amount',
+  'Дата оплаты': 'Payment date',
+  'Продлить подписку в панели': 'Extend subscription in panel',
+  'Подписка в панели также продлится на указанное число месяцев.': 'Also extends the user’s panel expiry by the entered number of months.',
+  'Оплата попадёт только в статистику и историю, срок подписки не изменится.': 'Logs the payment to stats and history only; panel expiry stays unchanged.',
+  'Введите число месяцев от 1 до 60.': 'Enter months between 1 and 60.',
+  'Введите положительную сумму оплаты.': 'Enter a positive payment amount.',
+  '✅ Оплата #{id} записана. Подписка продлена до {date}.': '✅ Payment #{id} recorded. Subscription extended until {date}.',
+  '✅ Оплата #{id} записана в статистику.': '✅ Payment #{id} recorded in statistics.',
   'P2P (вручную)': 'P2P (manual)',
   '💳 Картой / СБП': '💳 Card / SBP',
   '⭐ Telegram Stars': '⭐ Telegram Stars',
@@ -4113,6 +4130,12 @@ function renderUserCard(container, user) {
 
   container.appendChild(exp);
 
+  // Manual payment recording (for out-of-band payments made outside the bot).
+  container.appendChild(renderManualPaymentSection(user, async () => {
+    const res = await api('/api/admin/user/find', { method: 'POST', body: JSON.stringify({ query: user.username }) });
+    renderUserCard(container, res.user);
+  }));
+
   // HWID limit.
   container.appendChild(numberField(t('📱 Лимит устройств (0 — без ограничения)'), user.hwid_limit, v => update({ hwid_limit: v })));
   // Traffic limit GB.
@@ -4155,6 +4178,106 @@ function renderUserCard(container, user) {
     sq.appendChild(btn);
   });
   container.appendChild(sq);
+}
+
+// renderManualPaymentSection lets admins record an out-of-band payment for a
+// panel user directly from their card so it enters revenue statistics and
+// history, optionally also extending their subscription in Remnawave.
+function renderManualPaymentSection(user, onSaved) {
+  const box = el('details', 'gift-buyer');
+  box.appendChild(el('summary', null, t('💵 Записать оплату')));
+
+  const body = el('div');
+  body.style.cssText = 'padding:4px 0 8px';
+  body.appendChild(el('div', 'hint', t('Для оплат мимо бота — попадёт в статистику и историю платежей.')));
+
+  const tariffs = (adminData && adminData.tariffs) || [];
+  const first = tariffs[0] || null;
+
+  const monthsInput = infraInput({ type: 'number', min: '1', max: '60', placeholder: t('Месяцев'), value: first ? String(first.months) : '1' });
+  const priceInput = infraInput({ type: 'number', min: '1', placeholder: t('Сумма'), value: first ? String(first.price) : '' });
+  const nowLocal = new Date();
+  const todayISO = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+  const dateInput = infraInput({ type: 'date', value: todayISO, max: todayISO });
+
+  if (tariffs.length) {
+    const presets = el('div', 'manual-pay-presets');
+    tariffs.forEach((tr) => {
+      const label = `${tr.months} ${paymentMonthLabel(tr.months)} · ${tr.price_label || tr.price}`;
+      const btn = el('button', 'secondary', label);
+      btn.type = 'button';
+      btn.onclick = () => {
+        monthsInput.value = String(tr.months);
+        priceInput.value = String(tr.price);
+      };
+      presets.appendChild(btn);
+    });
+    body.appendChild(presets);
+  }
+
+  const grid = el('div', 'admin-form-grid');
+  grid.appendChild(infraField(t('Месяцев'), monthsInput));
+  grid.appendChild(infraField(t('Сумма'), priceInput));
+  body.appendChild(grid);
+
+  const dateWrap = infraField(t('Дата оплаты'), dateInput);
+  dateWrap.style.marginTop = '8px';
+  body.appendChild(dateWrap);
+
+  const checkLabel = el('label', 'manual-pay-check');
+  const extendChk = Object.assign(el('input'), { type: 'checkbox', checked: true });
+  checkLabel.appendChild(extendChk);
+  checkLabel.appendChild(el('span', null, t('Продлить подписку в панели')));
+  body.appendChild(checkLabel);
+
+  const modeHint = el('div', 'hint', t('Подписка в панели также продлится на указанное число месяцев.'));
+  extendChk.onchange = () => {
+    modeHint.textContent = extendChk.checked
+      ? t('Подписка в панели также продлится на указанное число месяцев.')
+      : t('Оплата попадёт только в статистику и историю, срок подписки не изменится.');
+  };
+  body.appendChild(modeHint);
+
+  const submit = el('button', null, t('💵 Записать оплату'));
+  submit.type = 'button';
+  submit.style.marginTop = '10px';
+  submit.onclick = async () => {
+    if (submit.dataset.loading === '1') return;
+    const months = parseInt(monthsInput.value, 10);
+    const price = parseInt(priceInput.value, 10);
+    if (!Number.isInteger(months) || months < 1 || months > 60) {
+      tg.showAlert(t('Введите число месяцев от 1 до 60.'));
+      return;
+    }
+    if (!Number.isInteger(price) || price < 1) {
+      tg.showAlert(t('Введите положительную сумму оплаты.'));
+      return;
+    }
+    setButtonLoading(submit, true, t('Сохранение…'));
+    try {
+      const res = await api('/api/admin/payment/manual', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: user.username,
+          months,
+          price,
+          extend_subscription: extendChk.checked,
+          paid_at: dateInput.value || '',
+        }),
+      });
+      await onSaved();
+      const msg = res && res.extended && res.new_expire_at
+        ? t('✅ Оплата #{id} записана. Подписка продлена до {date}.', { id: res.id, date: res.new_expire_at })
+        : t('✅ Оплата #{id} записана в статистику.', { id: res && res.id ? res.id : '' });
+      tg.showAlert(msg);
+    } catch (e) {
+      setButtonLoading(submit, false);
+      tg.showAlert(e.message);
+    }
+  };
+  body.appendChild(submit);
+  box.appendChild(body);
+  return box;
 }
 
 // numberField builds a labelled numeric input with a save button.
@@ -5706,7 +5829,7 @@ function renderPaymentHistory(report) {
   status.onchange = () => { adminPaymentFilters.status = status.value; adminPaymentFilters.page = 1; showAdminStats(); };
   filters.appendChild(status);
   const provider = el('select');
-  [['all', t('Все способы')], ['p2p', paymentProviderLabel('p2p')], ['platega', paymentProviderLabel('platega')], ['telegram_stars', paymentProviderLabel('telegram_stars')]].forEach(([value, label]) => {
+  [['all', t('Все способы')], ['p2p', paymentProviderLabel('p2p')], ['platega', paymentProviderLabel('platega')], ['telegram_stars', paymentProviderLabel('telegram_stars')], ['manual', paymentProviderLabel('manual')]].forEach(([value, label]) => {
     const option = Object.assign(el('option', null, label), { value, selected: value === adminPaymentFilters.provider });
     provider.appendChild(option);
   });
@@ -5832,6 +5955,7 @@ function paymentDeleteConfirm(kind, id) {
 function paymentProviderLabel(provider) {
   if (provider === 'platega') return 'Platega';
   if (provider === 'telegram_stars') return t('Telegram Stars');
+  if (provider === 'manual') return t('Ручная');
   return 'P2P';
 }
 

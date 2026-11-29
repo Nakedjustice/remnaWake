@@ -149,6 +149,10 @@ const (
 	ProviderP2P           = "p2p"
 	ProviderPlatega       = "platega"
 	ProviderTelegramStars = "telegram_stars"
+	// ProviderManual marks out-of-band payments recorded directly by an admin.
+	// It is intentionally omitted from allProviders so it never appears as a
+	// user-selectable checkout method.
+	ProviderManual = "manual"
 )
 
 // allProviders is the canonical iteration/display order of payment providers.

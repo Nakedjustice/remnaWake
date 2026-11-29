@@ -127,6 +127,43 @@ func (s *Store) CreatePaymentRequest(ctx context.Context, r PaymentRequest) (int
 	return res.LastInsertId()
 }
 
+// CreateConfirmedPaymentRequest inserts an already-confirmed payment record
+// (such as an admin-recorded out-of-band payment) with created_at and
+// confirmed_at stamped to paidAt so it immediately feeds into statistics,
+// daily charts, operator analytics, and payment history without ever entering
+// the pending approval queue.
+func (s *Store) CreateConfirmedPaymentRequest(ctx context.Context, r PaymentRequest, paidAt time.Time) (int64, error) {
+	if paidAt.IsZero() {
+		paidAt = time.Now()
+	}
+	stamp := formatTime(paidAt)
+	provider := r.Provider
+	if provider == "" {
+		provider = "p2p"
+	}
+	plan := r.Plan
+	if plan == "" {
+		plan = PlanStandard
+	}
+	kind := r.Kind
+	if kind == "" {
+		kind = PaymentKindSubscription
+	}
+	res, err := s.db.ExecContext(ctx, `
+		INSERT INTO payment_requests
+			(remnawave_user_id, uuid, username, telegram_id, months, price, expire_at,
+			 status, created_at, confirmed_at, payer_telegram_id, payer_username,
+			 screenshot_file_id, screenshot_is_document, provider, provider_txn_id, plan, kind, traffic_gb)
+		VALUES (?, '', ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, '', 0, ?, ?, ?, ?, ?)
+	`, r.RemnawaveID, r.Username, r.TelegramID, r.Months, r.Price,
+		formatTime(r.ExpireAt), stamp, stamp, r.PayerTelegramID, r.PayerUsername,
+		provider, r.ProviderTxnID, plan, kind, r.TrafficGB)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
 // scanPaymentRequest reads one row in paymentRequestColumns order.
 func scanPaymentRequest(sc rowScanner) (PaymentRequest, error) {
 	var (

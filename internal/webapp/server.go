@@ -112,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/proxy-notification", s.adminOp("proxy_notification.set", func() any { return &payments.AdminProxyNotifInput{} }, ""))
 	mux.HandleFunc("GET /api/admin/payments", s.handleAdminPayments) // query-param input
 	mux.HandleFunc("POST /api/admin/payment/delete", s.adminIDOp("request.delete"))
+	mux.HandleFunc("POST /api/admin/payment/manual", s.adminOp("payment.manual", func() any { return &payments.AdminManualPaymentInput{} }, ""))
 	mux.HandleFunc("POST /api/admin/gift/delete", s.adminIDOp("gift.delete"))
 	mux.HandleFunc("POST /api/admin/invite/delete", s.adminIDOp("invite.delete"))
 	mux.HandleFunc("POST /api/admin/backup/schedule", s.adminOp("backup.schedule.set", func() any { return &payments.AdminBackupScheduleInput{} }, ""))
@@ -808,7 +809,7 @@ func validPaymentQuery(days int, status, provider, kind, search string) bool {
 	if kind != "all" && kind != "payment" && kind != "gift" && kind != "invite" {
 		return false
 	}
-	return provider == "all" || provider == payments.ProviderP2P || provider == payments.ProviderPlatega || provider == payments.ProviderTelegramStars
+	return provider == "all" || provider == payments.ProviderP2P || provider == payments.ProviderPlatega || provider == payments.ProviderTelegramStars || provider == payments.ProviderManual
 }
 
 // handleAdminListUsers has a query-param (?cohort=) input, so it builds the op

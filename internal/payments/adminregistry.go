@@ -71,6 +71,16 @@ type AdminReorderInput struct {
 	IDs []int64 `json:"ids"`
 }
 
+// AdminManualPaymentInput records an out-of-band payment for a panel user so
+// it is counted in revenue statistics and payment history.
+type AdminManualPaymentInput struct {
+	Username           string `json:"username"`
+	Months             int    `json:"months"`
+	Price              int    `json:"price"`
+	ExtendSubscription bool   `json:"extend_subscription"`
+	PaidAt             string `json:"paid_at,omitempty"`
+}
+
 // AdminTariffInput adds or updates one tariff cell.
 type AdminTariffInput struct {
 	Plan   string `json:"plan"` // "" = standard
@@ -359,6 +369,9 @@ var adminOps = map[string]adminOpEntry{
 	}),
 	"request.delete": reg(func(ctx context.Context, s *Service, _ int64, in *AdminIDInput) (any, error) {
 		return nil, s.adminDeletePaymentRequest(ctx, in.ID)
+	}),
+	"payment.manual": reg(func(ctx context.Context, s *Service, actorID int64, in *AdminManualPaymentInput) (any, error) {
+		return s.adminRecordManualPayment(ctx, actorID, *in)
 	}),
 	"gift.revoke": reg(func(ctx context.Context, s *Service, _ int64, in *AdminIDInput) (any, error) {
 		return nil, s.adminRevokeGiftCode(ctx, in.ID)
