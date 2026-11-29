@@ -531,6 +531,14 @@ func (f *fakeAdmin) RunAdminOp(_ context.Context, actorID int64, name string, in
 	case "server.paid":
 		rec(adminCall{Name: "paid_server", A: actorID, B: id()})
 		return nil, f.err
+	case "server.reorder":
+		p := in.(*payments.AdminReorderInput)
+		var parts []string
+		for _, sid := range p.IDs {
+			parts = append(parts, fmt.Sprintf("%d", sid))
+		}
+		rec(adminCall{Name: "reorder_servers", A: actorID, Text: strings.Join(parts, ",")})
+		return nil, f.err
 	case "fx.list":
 		rec(adminCall{Name: "list_fx", A: actorID})
 		if f.err != nil {
@@ -1715,6 +1723,41 @@ func TestHandleAdminTrialReferral(t *testing.T) {
 	req.Header.Set("Authorization", validAuth(t))
 	w = httptest.NewRecorder()
 	srv3.Handler().ServeHTTP(w, req)
+	if w.Code != 403 {
+		t.Fatalf("non-admin: status = %d, want 403", w.Code)
+	}
+}
+
+func TestHandleAdminServersReorder(t *testing.T) {
+	adm := &fakeAdmin{}
+	srv := newTestServerWithAdmin(&fakeCabinet{}, adm)
+	req := httptest.NewRequest("POST", "/api/admin/servers/reorder", strings.NewReader(`{"ids":[3,1,2]}`))
+	req.Header.Set("Authorization", validAuth(t))
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("reorder status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	if len(adm.calls) != 1 || adm.calls[0].Name != "reorder_servers" || adm.calls[0].Text != "3,1,2" {
+		t.Fatalf("reorder calls = %+v", adm.calls)
+	}
+
+	admBad := &fakeAdmin{err: payments.ErrBadInput}
+	srvBad := newTestServerWithAdmin(&fakeCabinet{}, admBad)
+	req = httptest.NewRequest("POST", "/api/admin/servers/reorder", strings.NewReader(`{"ids":[]}`))
+	req.Header.Set("Authorization", validAuth(t))
+	w = httptest.NewRecorder()
+	srvBad.Handler().ServeHTTP(w, req)
+	if w.Code != 400 {
+		t.Fatalf("bad input: status = %d, want 400", w.Code)
+	}
+
+	admDeny := &fakeAdmin{err: payments.ErrNotAdmin}
+	srvDeny := newTestServerWithAdmin(&fakeCabinet{}, admDeny)
+	req = httptest.NewRequest("POST", "/api/admin/servers/reorder", strings.NewReader(`{"ids":[1,2]}`))
+	req.Header.Set("Authorization", validAuth(t))
+	w = httptest.NewRecorder()
+	srvDeny.Handler().ServeHTTP(w, req)
 	if w.Code != 403 {
 		t.Fatalf("non-admin: status = %d, want 403", w.Code)
 	}

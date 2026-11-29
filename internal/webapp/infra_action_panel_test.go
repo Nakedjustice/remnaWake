@@ -50,3 +50,27 @@ func TestActionCenterInfraInlinePanel(t *testing.T) {
 		t.Fatal("infra action items must no longer point at the standalone infrastructure screen")
 	}
 }
+
+func TestInfraServerListFixedOrderAndDragReorder(t *testing.T) {
+	body, err := staticFS.ReadFile("static/index.html")
+	if err != nil {
+		t.Fatalf("read embedded frontend: %v", err)
+	}
+	src := strings.ReplaceAll(string(body), "\r\n", "\n")
+	if strings.Contains(src, "servers.sort((a, b) => infraDueRank(a)") {
+		t.Fatal("Infrastructure screen must not re-sort the server list by due date")
+	}
+	for _, want := range []string{
+		"const list = el('div', 'infra-server-list');",
+		"el('button', 'infra-drag-handle')",
+		"bindInfraServerReorder(list, live);",
+		"function moveChildBefore(container, item, referenceNode)",
+		"/api/admin/servers/reorder",
+		"touch-action: none; -webkit-user-select: none; user-select: none;",
+		"'Перетащите за значок слева, чтобы изменить порядок.': 'Drag the handle on the left to reorder.',",
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("mini app infra reorder UI is missing %q", want)
+		}
+	}
+}

@@ -43,6 +43,7 @@ func TestInfraAdminGuard(t *testing.T) {
 	checks["save"] = runOpErr(ctx, svc, userTG, "server.save", &WebInfraServerInput{Name: "x", Currency: "USD", PeriodMonths: 1})
 	checks["delete"] = runOpErr(ctx, svc, userTG, "server.delete", &AdminIDInput{ID: 1})
 	checks["paid"] = runOpErr(ctx, svc, userTG, "server.paid", &AdminIDInput{ID: 1})
+	checks["reorder"] = runOpErr(ctx, svc, userTG, "server.reorder", &AdminReorderInput{IDs: []int64{1}})
 	_, err = runOp[*WebFxRates](t, ctx, svc, userTG, "fx.list", nil)
 	checks["fx"] = err
 	checks["manual"] = runOpErr(ctx, svc, userTG, "fx.manual.set", &AdminFxRateInput{Currency: "USD", Rate: 90})
@@ -370,5 +371,58 @@ func TestHandleInfraPaidCallback(t *testing.T) {
 	srv2, _ := st.GetInfraServer(ctx, id)
 	if !srv2.NextDueAt.Equal(srv.NextDueAt) {
 		t.Fatalf("non-admin changed due date: %v", srv2.NextDueAt)
+	}
+}
+
+func TestInfraServerReorderAndPaidPreservesOrder(t *testing.T) {
+	svc, _, _, _ := newTestService(t)
+	ctx := context.Background()
+	svc.now = func() time.Time { return time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC) }
+
+	for _, in := range []WebInfraServerInput{
+		{Name: "one", Price: 10, Currency: "USD", PeriodMonths: 1, NextDue: "2026-06-16"},
+		{Name: "two", Price: 10, Currency: "USD", PeriodMonths: 1, NextDue: "2026-06-20"},
+		{Name: "three", Price: 10, Currency: "USD", PeriodMonths: 1, NextDue: "2026-06-25"},
+	} {
+		inCopy := in
+		if err := runOpErr(ctx, svc, adminTG, "server.save", &inCopy); err != nil {
+			t.Fatalf("save %s: %v", in.Name, err)
+		}
+	}
+	list, err := runOp[[]WebInfraServer](t, ctx, svc, adminTG, "servers.list", nil)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("list: %d err %v", len(list), err)
+	}
+	id1, id2, id3 := list[0].ID, list[1].ID, list[2].ID
+
+	// Reorder to [three, one, two].
+	if err := runOpErr(ctx, svc, adminTG, "server.reorder", &AdminReorderInput{IDs: []int64{id3, id1, id2}}); err != nil {
+		t.Fatalf("reorder: %v", err)
+	}
+	// Marking "three" paid advances its due date without moving it to the bottom.
+	if err := runOpErr(ctx, svc, adminTG, "server.paid", &AdminIDInput{ID: id3}); err != nil {
+		t.Fatalf("paid: %v", err)
+	}
+	list, err = runOp[[]WebInfraServer](t, ctx, svc, adminTG, "servers.list", nil)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("list after paid: %d err %v", len(list), err)
+	}
+	if list[0].ID != id3 || list[1].ID != id1 || list[2].ID != id2 {
+		t.Fatalf("order = [%d %d %d], want [%d %d %d]", list[0].ID, list[1].ID, list[2].ID, id3, id1, id2)
+	}
+	if list[0].NextDue != "25.07.2026" {
+		t.Fatalf("paid due = %q, want 25.07.2026", list[0].NextDue)
+	}
+
+	// Input validation rejects empty, non-positive, and duplicate IDs.
+	for name, ids := range map[string][]int64{
+		"empty":     nil,
+		"zero":      {id1, 0},
+		"negative":  {-1},
+		"duplicate": {id1, id1},
+	} {
+		if err := runOpErr(ctx, svc, adminTG, "server.reorder", &AdminReorderInput{IDs: ids}); !errors.Is(err, ErrBadInput) {
+			t.Errorf("%s: err = %v, want ErrBadInput", name, err)
+		}
 	}
 }

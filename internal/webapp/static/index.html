@@ -385,6 +385,52 @@
      paid button claims the whole flex row and squeezes .action-infra-copy to
      zero width, wrapping every letter of the server name onto its own line. */
   .action-infra-paid { width: auto; flex: none; min-width: 0; margin: 0; padding: 7px 10px; border-radius: 10px; font-size: 12.5px; white-space: nowrap; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  html.infra-dragging, html.infra-dragging * { cursor: grabbing !important; }
+  .infra-list-hint { margin: -2px 0 8px; color: var(--hint); font-size: 12px; line-height: 1.35; }
+  .infra-server-list { position: relative; --drop-marker-color: var(--accent); --drop-marker-line: 2px; --drop-marker-ring: 8px; }
+  @media (forced-colors: active) { .infra-server-list { --drop-marker-color: Highlight; } }
+  .infra-server-list[data-drop]::before,
+  .infra-server-list[data-drop]::after { content: ""; position: fixed; pointer-events: none; z-index: 25; }
+  .infra-server-list[data-drop]::before {
+    left: calc(var(--drop-x) - var(--drop-marker-ring) / 2);
+    top: calc(var(--drop-y) - var(--drop-marker-ring) / 2);
+    width: var(--drop-marker-ring); height: var(--drop-marker-ring);
+    border-radius: 999px; border: 2px solid var(--drop-marker-color);
+    background: var(--surface); box-sizing: border-box;
+  }
+  .infra-server-list[data-drop]::after {
+    left: calc(var(--drop-x) + var(--drop-marker-ring) / 2);
+    top: calc(var(--drop-y) - var(--drop-marker-line) / 2);
+    width: max(0px, calc(var(--drop-w) - var(--drop-marker-ring) / 2));
+    height: var(--drop-marker-line); border-radius: 999px; background: var(--drop-marker-color);
+  }
+  .infra-server-item { position: relative; border-top: 1px solid var(--border); border-radius: 12px; background: var(--surface); scroll-margin: 16px; }
+  .infra-server-item:first-child { border-top: 0; }
+  .infra-server-item:has(.infra-drag-handle:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .infra-server-item.is-dragging,
+  .infra-server-item.is-grabbed {
+    position: relative; z-index: 15; scale: 1.015; background: var(--surface-2);
+    border-top-color: transparent; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+  }
+  .infra-server-item.is-dragging { pointer-events: none; opacity: 0.96; }
+  .infra-server-item.is-settling { position: relative; z-index: 15; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28); }
+  .infra-server-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 4px; }
+  .infra-server-row.no-drag { grid-template-columns: minmax(0, 1fr); }
+  .infra-server-details { border-top: 0; padding: 4px 0; min-width: 0; }
+  .infra-drag-handle {
+    width: 30px; min-width: 30px; height: 38px; margin: 4px 0 0 -4px; padding: 0;
+    display: grid; place-items: center; border: 0; border-radius: 10px;
+    background: transparent; box-shadow: none; color: var(--hint); opacity: 0.72;
+    cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none;
+  }
+  .infra-drag-handle svg { width: 16px; height: 16px; pointer-events: none; }
+  .infra-drag-handle:is(:hover, :focus-visible) { opacity: 1; background: var(--surface-2); color: var(--text); outline: none; }
+  .infra-drag-handle[aria-pressed="true"] { opacity: 1; background: var(--accent-soft); color: var(--accent); }
+  .infra-drag-handle:active:not(:disabled) { transform: none; filter: none; box-shadow: none; }
+  .infra-key-hint { display: none; padding: 0 6px 8px 34px; color: var(--hint); font-size: 11.5px; line-height: 1.3; }
+  .infra-server-item:has(.infra-drag-handle:focus-visible) .infra-key-hint,
+  .infra-server-item.is-grabbed .infra-key-hint { display: block; }
   .admin-page-title { font-size: 21px; font-weight: 800; letter-spacing: -.02em; }
   .admin-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px; margin-bottom: 12px; }
   .admin-card-title { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
@@ -1149,6 +1195,13 @@ const EN = {
   'Расходы в месяц': 'Monthly cost',
   '/мес': '/mo',
   '🖥 Серверы': '🖥 Servers',
+  'Перетащите за значок слева, чтобы изменить порядок.': 'Drag the handle on the left to reorder.',
+  'Переставить сервер «{name}»': 'Reorder server “{name}”',
+  'Пробел — переместить': 'Space to reorder',
+  'Стрелки — двигать · Пробел — поставить · Esc — отмена': 'Arrows to move · Space to drop · Esc to cancel',
+  'Сервер «{name}» выбран. Используйте стрелки вверх и вниз, Пробел для сохранения, Esc для отмены.': 'Picked up “{name}”. Use Up and Down arrows, Space to drop, Esc to cancel.',
+  'Сервер «{name}» перемещён на позицию {pos} из {total}.': 'Moved “{name}” to position {pos} of {total}.',
+  'Перемещение сервера «{name}» отменено.': 'Reordering “{name}” canceled.',
   'Серверы не добавлены.': 'No servers added.',
   'Хостер': 'Host',
   'Страна': 'Country',
@@ -4537,6 +4590,9 @@ function showAdminBilling() {
 
 // infraDraft holds the server currently being edited (null = the add form is blank).
 let infraDraft = null;
+// infraOpenIDs remembers which server cards are expanded across in-place
+// refreshes (such as clicking "Paid") so the card stays open in place.
+const infraOpenIDs = new Set();
 
 function infraInput(props) { return Object.assign(el('input'), props); }
 
@@ -4623,9 +4679,9 @@ async function showAdminServers() {
   appEl.textContent = '';
   appEl.appendChild(adminPageTop(t('Инфраструктура')));
 
-  // Most urgent payments first: overdue, then due-soon, then by date; the
-  // find below then reads as "the payment the admin must handle next".
-  servers.sort((a, b) => infraDueRank(a) - infraDueRank(b) || infraDueMs(a) - infraDueMs(b));
+  // Keep the server list in its saved display order (never re-sort by due date
+  // on refresh so clicking "Paid" does not move a server). The summary card
+  // still highlights the nearest upcoming payment from a sorted copy.
   let totalBase = 0;
   servers.forEach((s) => { if (s.converted) totalBase += s.monthly_base; });
   const totalLabel = '≈ ' + Math.round(totalBase) + (fx.base_symbol || '') + t('/мес');
@@ -4633,14 +4689,32 @@ async function showAdminServers() {
     [t('Серверов'), servers.length],
     [t('Расходы в месяц'), totalLabel],
   ];
-  const soonestDue = servers.find((s) => s.next_due && s.due_status !== 'none');
+  const soonestDue = servers
+    .filter((s) => s.next_due && s.due_status !== 'none')
+    .sort((a, b) => infraDueRank(a) - infraDueRank(b) || infraDueMs(a) - infraDueMs(b))[0];
   if (soonestDue) statsRows.push([t('Ближайшая оплата'), soonestDue.name + ' — ' + soonestDue.next_due]);
   appEl.appendChild(paymentStatsCard(t('Инфраструктура'), statsRows));
+
+  const validIDs = new Set(servers.map((s) => s.id));
+  infraOpenIDs.forEach((id) => { if (!validIDs.has(id)) infraOpenIDs.delete(id); });
 
   if (servers.length) {
     const card = el('div', 'admin-card');
     card.appendChild(el('h2', null, t('🖥 Серверы')));
-    servers.forEach((srv) => card.appendChild(renderInfraServer(srv)));
+    const canReorder = servers.length > 1;
+    if (canReorder) {
+      card.appendChild(el('div', 'infra-list-hint', t('Перетащите за значок слева, чтобы изменить порядок.')));
+    }
+    const list = el('div', 'infra-server-list');
+    servers.forEach((srv) => list.appendChild(renderInfraServer(srv, canReorder)));
+    card.appendChild(list);
+    if (canReorder) {
+      const live = el('div', 'sr-only');
+      live.setAttribute('aria-live', 'polite');
+      live.setAttribute('aria-atomic', 'true');
+      card.appendChild(live);
+      bindInfraServerReorder(list, live);
+    }
     appEl.appendChild(card);
   } else {
     appEl.appendChild(el('div', 'admin-card admin-empty', t('Серверы не добавлены.')));
@@ -4653,8 +4727,47 @@ async function showAdminServers() {
   appEl.hidden = false;
 }
 
-function renderInfraServer(srv) {
-  const box = el('details', 'gift-buyer');
+function infraGripIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  [
+    [5.5, 3.5], [10.5, 3.5],
+    [5.5, 8], [10.5, 8],
+    [5.5, 12.5], [10.5, 12.5],
+  ].forEach(([cx, cy]) => {
+    const c = document.createElementNS(ns, 'circle');
+    c.setAttribute('cx', String(cx));
+    c.setAttribute('cy', String(cy));
+    c.setAttribute('r', '1.35');
+    svg.appendChild(c);
+  });
+  return svg;
+}
+
+function renderInfraServer(srv, canReorder) {
+  const item = el('div', 'infra-server-item');
+  item.dataset.serverId = String(srv.id);
+  item.dataset.serverName = srv.name;
+
+  const row = el('div', canReorder ? 'infra-server-row' : 'infra-server-row no-drag');
+  if (canReorder) {
+    const handle = el('button', 'infra-drag-handle');
+    handle.type = 'button';
+    handle.setAttribute('aria-label', t('Переставить сервер «{name}»', { name: srv.name }));
+    handle.setAttribute('aria-pressed', 'false');
+    handle.appendChild(infraGripIcon());
+    row.appendChild(handle);
+  }
+
+  const box = el('details', 'gift-buyer infra-server-details');
+  if (infraOpenIDs.has(srv.id)) box.open = true;
+  box.addEventListener('toggle', () => {
+    if (box.open) infraOpenIDs.add(srv.id);
+    else infraOpenIDs.delete(srv.id);
+  });
   const summary = el('summary');
   summary.appendChild(el('span', null, `${srv.name}${srv.country ? ' · ' + srv.country : ''} — ${srv.price_label}`));
   const dueBadge = infraDueBadge(srv);
@@ -4671,12 +4784,12 @@ function renderInfraServer(srv) {
     [t('Оценка в мес.'), srv.monthly_base_label],
     [t('Следующая оплата'), srv.next_due || t('не задана')],
   ].forEach(([k, v]) => {
-    const row = el('div');
-    row.style.cssText = 'display:flex;justify-content:space-between;gap:12px;padding:3px 0';
+    const infoRow = el('div');
+    infoRow.style.cssText = 'display:flex;justify-content:space-between;gap:12px;padding:3px 0';
     const key = el('span', null, k); key.style.color = 'var(--hint)';
-    row.appendChild(key);
-    row.appendChild(el('span', null, String(v)));
-    detail.appendChild(row);
+    infoRow.appendChild(key);
+    infoRow.appendChild(el('span', null, String(v)));
+    detail.appendChild(infoRow);
   });
   box.appendChild(detail);
 
@@ -4695,7 +4808,420 @@ function renderInfraServer(srv) {
   actions.appendChild(edit);
   actions.appendChild(del);
   box.appendChild(actions);
-  return box;
+  row.appendChild(box);
+  item.appendChild(row);
+
+  if (canReorder) {
+    const keyHint = el('div', 'infra-key-hint', t('Пробел — переместить'));
+    keyHint.setAttribute('aria-hidden', 'true');
+    item.appendChild(keyHint);
+  }
+  return item;
+}
+
+// moveChildBefore preserves DOM node state (open <details>, focus, pointer
+// capture) with moveBefore() where supported and falls back to before()/append().
+function moveChildBefore(container, item, referenceNode) {
+  if ('moveBefore' in Element.prototype) {
+    container.moveBefore(item, referenceNode);
+  } else if (referenceNode) {
+    referenceNode.before(item);
+  } else {
+    container.append(item);
+  }
+}
+
+// bindInfraServerReorder wires pointer drag-and-drop (with drop marker,
+// viewport edge autoscroll, Escape cancel, FLIP settling) and grab-move-drop
+// keyboard reordering on the Infrastructure server list.
+function bindInfraServerReorder(listEl, liveEl) {
+  const reducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const itemsOf = () => Array.from(listEl.children);
+  const haptic = (kind) => {
+    try {
+      if (!tg || !tg.HapticFeedback) return;
+      if (kind === 'select' && tg.HapticFeedback.selectionChanged) tg.HapticFeedback.selectionChanged();
+      else if (tg.HapticFeedback.impactOccurred) tg.HapticFeedback.impactOccurred(kind);
+    } catch (_) {}
+  };
+
+  let announceTimer = null;
+  function announce(msg) {
+    clearTimeout(announceTimer);
+    liveEl.textContent = '';
+    announceTimer = setTimeout(() => { liveEl.textContent = msg; }, 500);
+  }
+
+  let saveQueue = Promise.resolve();
+  function persistOrder(prevOrder) {
+    const ids = itemsOf().map((n) => Number(n.dataset.serverId));
+    saveQueue = saveQueue.then(async () => {
+      try {
+        await api('/api/admin/servers/reorder', { method: 'POST', body: JSON.stringify({ ids }) });
+      } catch (e) {
+        if (listEl.isConnected && prevOrder) {
+          prevOrder.forEach((node) => {
+            if (node.parentElement === listEl) moveChildBefore(listEl, node, null);
+          });
+        }
+        tg.showAlert(e.message);
+      }
+    });
+  }
+
+  function finishAnimations(node) {
+    if (node.getAnimations) node.getAnimations().forEach((a) => a.finish());
+  }
+
+  function recordRects(nodes) {
+    const map = new Map();
+    nodes.forEach((n) => {
+      finishAnimations(n);
+      map.set(n, n.getBoundingClientRect());
+    });
+    return map;
+  }
+
+  const settleGen = new WeakMap();
+  function animateFlip(beforeRects, movedItem, startRectForMoved, scrollDelta) {
+    if (reducedMotion()) {
+      if (movedItem) movedItem.classList.remove('is-settling');
+      return;
+    }
+    const shift = scrollDelta || 0;
+    const opts = { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' };
+    beforeRects.forEach((oldRect, node) => {
+      const fromRect = (node === movedItem && startRectForMoved) ? startRectForMoved : oldRect;
+      const newRect = node.getBoundingClientRect();
+      const dy = (fromRect.top - shift) - newRect.top;
+      if (Math.abs(dy) < 0.5) {
+        if (node === movedItem) node.classList.remove('is-settling');
+        return;
+      }
+      if (node === movedItem) {
+        const gen = (settleGen.get(node) || 0) + 1;
+        settleGen.set(node, gen);
+        node.classList.add('is-settling');
+        const anim = node.animate([{ translate: `0 ${dy}px` }, { translate: '0 0' }], opts);
+        anim.onfinish = anim.oncancel = () => {
+          if (settleGen.get(node) === gen) node.classList.remove('is-settling');
+        };
+      } else {
+        node.animate([{ translate: `0 ${dy}px` }, { translate: '0 0' }], opts);
+      }
+    });
+  }
+
+  function clearDropMarker() {
+    delete listEl.dataset.drop;
+    listEl.style.removeProperty('--drop-x');
+    listEl.style.removeProperty('--drop-y');
+    listEl.style.removeProperty('--drop-w');
+    listEl.style.removeProperty('--drop-h');
+  }
+
+  function findDropRef(clientY) {
+    const listRect = listEl.getBoundingClientRect();
+    const clampedY = Math.max(listRect.top, Math.min(listRect.bottom, clientY));
+    const pointerOffsetY = clampedY - listRect.top - listEl.clientTop + listEl.scrollTop;
+    const children = itemsOf();
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      const mid = child.offsetTop + child.offsetHeight / 2;
+      if (pointerOffsetY < mid) return child;
+    }
+    return null;
+  }
+
+  function updateDropMarker(dragItem, dropRef) {
+    if (dropRef === dragItem || dropRef === dragItem.nextElementSibling) {
+      clearDropMarker();
+      return;
+    }
+    const listRect = listEl.getBoundingClientRect();
+    const children = itemsOf();
+    let y;
+    if (dropRef) {
+      const nextRect = dropRef.getBoundingClientRect();
+      const prevEl = dropRef.previousElementSibling;
+      y = prevEl ? (prevEl.getBoundingClientRect().bottom + nextRect.top) / 2 : nextRect.top;
+    } else {
+      const lastEl = children[children.length - 1];
+      y = lastEl ? lastEl.getBoundingClientRect().bottom : listRect.bottom;
+    }
+    listEl.dataset.drop = '1';
+    listEl.style.setProperty('--drop-x', `${listRect.left}px`);
+    listEl.style.setProperty('--drop-y', `${y}px`);
+    listEl.style.setProperty('--drop-w', `${listRect.width}px`);
+    listEl.style.setProperty('--drop-h', '2px');
+  }
+
+  // ---- Pointer drag state ----
+  let activePointerId = null;
+  let dragItem = null;
+  let dragHandle = null;
+  let startClientY = 0;
+  let startScrollY = 0;
+  let lastClientY = 0;
+  let currentDropRef = null;
+  let rafId = 0;
+  let lastFrameTs = 0;
+
+  function applyDragOffset() {
+    if (!dragItem) return;
+    const dy = lastClientY - startClientY + (window.scrollY - startScrollY);
+    dragItem.style.translate = `0 ${dy}px`;
+    currentDropRef = findDropRef(lastClientY);
+    updateDropMarker(dragItem, currentDropRef);
+  }
+
+  function autoScrollTick(ts) {
+    if (!dragItem) return;
+    const dt = lastFrameTs ? Math.min(0.05, (ts - lastFrameTs) / 1000) : 0;
+    lastFrameTs = ts;
+    const edge = Math.min(dragItem.offsetHeight || 56, window.innerHeight / 3);
+    let speed = 0;
+    if (lastClientY < edge) {
+      speed = -Math.min(720, ((edge - lastClientY) / edge) * 420);
+    } else if (lastClientY > window.innerHeight - edge) {
+      speed = Math.min(720, ((lastClientY - (window.innerHeight - edge)) / edge) * 420);
+    }
+    if (speed !== 0 && dt > 0) {
+      const prevY = window.scrollY;
+      window.scrollBy(0, speed * dt);
+      if (window.scrollY !== prevY) applyDragOffset();
+    }
+    rafId = requestAnimationFrame(autoScrollTick);
+  }
+
+  function stopPointerListeners() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    lastFrameTs = 0;
+    document.removeEventListener('pointermove', onPointerMove);
+    document.removeEventListener('pointerup', onPointerUp);
+    document.removeEventListener('pointercancel', onPointerCancel);
+    document.removeEventListener('keydown', onDragKeyDown);
+    if (dragHandle) dragHandle.removeEventListener('lostpointercapture', onLostCapture);
+    document.documentElement.classList.remove('infra-dragging');
+    clearDropMarker();
+  }
+
+  function finishPointerDrag(commit, canceledByEscape) {
+    if (!dragItem) return;
+    const item = dragItem;
+    const handle = dragHandle;
+    const dropRef = currentDropRef;
+    const pointerId = activePointerId;
+    activePointerId = null;
+    dragItem = null;
+    dragHandle = null;
+    currentDropRef = null;
+    stopPointerListeners();
+    if (handle && pointerId !== null) {
+      try { if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId); } catch (_) {}
+    }
+
+    const releasedRect = item.getBoundingClientRect();
+    item.classList.remove('is-dragging');
+    item.style.removeProperty('translate');
+
+    const didMove = commit && dropRef !== item && dropRef !== item.nextElementSibling;
+    if (didMove) {
+      const prevOrder = itemsOf();
+      const beforeRects = recordRects(prevOrder);
+      const scrollBefore = window.scrollY;
+      moveChildBefore(listEl, item, dropRef);
+      item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      animateFlip(beforeRects, item, releasedRect, window.scrollY - scrollBefore);
+      const pos = itemsOf().indexOf(item) + 1;
+      announce(t('Сервер «{name}» перемещён на позицию {pos} из {total}.', {
+        name: item.dataset.serverName, pos, total: prevOrder.length,
+      }));
+      haptic('select');
+      persistOrder(prevOrder);
+    } else {
+      const scrollBefore = window.scrollY;
+      if (canceledByEscape) {
+        item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        announce(t('Перемещение сервера «{name}» отменено.', { name: item.dataset.serverName }));
+      }
+      const beforeRects = new Map([[item, item.getBoundingClientRect()]]);
+      animateFlip(beforeRects, item, releasedRect, window.scrollY - scrollBefore);
+    }
+  }
+
+  function onPointerMove(e) {
+    if (e.pointerId !== activePointerId) return;
+    lastClientY = e.clientY;
+    applyDragOffset();
+  }
+  function onPointerUp(e) {
+    if (e.pointerId !== activePointerId) return;
+    finishPointerDrag(true, false);
+  }
+  function onPointerCancel(e) {
+    if (e.pointerId !== activePointerId) return;
+    finishPointerDrag(false, false);
+  }
+  function onLostCapture(e) {
+    if (e.pointerId !== activePointerId) return;
+    finishPointerDrag(false, false);
+  }
+  function onDragKeyDown(e) {
+    if (e.key === 'Escape' && dragItem) {
+      e.preventDefault();
+      finishPointerDrag(false, true);
+    }
+  }
+
+  // ---- Keyboard grab-move-drop state ----
+  let kbItem = null;
+  let kbHandle = null;
+  let kbOrigOrder = null;
+  let kbOrigNext = null;
+  let kbMoved = false;
+  let ignoringBlur = false;
+
+  function setKeyHint(item, grabbed) {
+    const hint = item.querySelector('.infra-key-hint');
+    if (!hint) return;
+    hint.textContent = grabbed
+      ? t('Стрелки — двигать · Пробел — поставить · Esc — отмена')
+      : t('Пробел — переместить');
+  }
+
+  function endKeyboardGrab(commit, canceled) {
+    if (!kbItem) return;
+    const item = kbItem;
+    const handle = kbHandle;
+    const prevOrder = kbOrigOrder;
+    const origNext = kbOrigNext;
+    const moved = kbMoved;
+    kbItem = null;
+    kbHandle = null;
+    kbOrigOrder = null;
+    kbOrigNext = null;
+    kbMoved = false;
+
+    handle.setAttribute('aria-pressed', 'false');
+    item.classList.remove('is-grabbed');
+    setKeyHint(item, false);
+
+    if (canceled && moved) {
+      const beforeRects = recordRects(itemsOf());
+      const scrollBefore = window.scrollY;
+      ignoringBlur = true;
+      moveChildBefore(listEl, item, origNext);
+      item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      handle.focus({ preventScroll: true });
+      ignoringBlur = false;
+      animateFlip(beforeRects, item, null, window.scrollY - scrollBefore);
+      announce(t('Перемещение сервера «{name}» отменено.', { name: item.dataset.serverName }));
+    } else if (canceled) {
+      announce(t('Перемещение сервера «{name}» отменено.', { name: item.dataset.serverName }));
+    } else if (commit && moved) {
+      persistOrder(prevOrder);
+    }
+  }
+
+  // Reveal the whole item on keyboard focus so the focus ring isn't clipped.
+  listEl.addEventListener('focusin', (e) => {
+    const target = e.target;
+    if (!target || !target.matches || !target.matches(':focus-visible')) return;
+    const item = target.closest('.infra-server-item');
+    if (!item) return;
+    if (item.getAnimations && item.getAnimations().length > 0) return;
+    item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+
+  itemsOf().forEach((item) => {
+    const handle = item.querySelector('.infra-drag-handle');
+    if (!handle) return;
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || activePointerId !== null) return;
+      if (kbItem) endKeyboardGrab(true, false);
+      e.preventDefault();
+      finishAnimations(item);
+      settleGen.set(item, (settleGen.get(item) || 0) + 1);
+      item.classList.remove('is-settling');
+
+      activePointerId = e.pointerId;
+      dragItem = item;
+      dragHandle = handle;
+      startClientY = e.clientY;
+      startScrollY = window.scrollY;
+      lastClientY = e.clientY;
+      currentDropRef = item.nextElementSibling;
+
+      try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+      document.documentElement.classList.add('infra-dragging');
+      item.classList.add('is-dragging');
+      haptic('light');
+
+      document.addEventListener('pointermove', onPointerMove);
+      document.addEventListener('pointerup', onPointerUp);
+      document.addEventListener('pointercancel', onPointerCancel);
+      document.addEventListener('keydown', onDragKeyDown);
+      handle.addEventListener('lostpointercapture', onLostCapture);
+      rafId = requestAnimationFrame(autoScrollTick);
+    });
+
+    handle.addEventListener('keydown', (e) => {
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        if (kbItem === item) {
+          endKeyboardGrab(true, false);
+        } else {
+          if (kbItem) endKeyboardGrab(true, false);
+          kbItem = item;
+          kbHandle = handle;
+          kbOrigOrder = itemsOf();
+          kbOrigNext = item.nextElementSibling;
+          kbMoved = false;
+          handle.setAttribute('aria-pressed', 'true');
+          item.classList.add('is-grabbed');
+          setKeyHint(item, true);
+          announce(t('Сервер «{name}» выбран. Используйте стрелки вверх и вниз, Пробел для сохранения, Esc для отмены.', {
+            name: item.dataset.serverName,
+          }));
+        }
+        return;
+      }
+      if (kbItem !== item) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        endKeyboardGrab(false, true);
+        return;
+      }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const ref = e.key === 'ArrowUp'
+          ? item.previousElementSibling
+          : (item.nextElementSibling ? item.nextElementSibling.nextElementSibling : undefined);
+        if (e.key === 'ArrowUp' && !ref) return;
+        if (e.key === 'ArrowDown' && !item.nextElementSibling) return;
+        const beforeRects = recordRects(itemsOf());
+        const scrollBefore = window.scrollY;
+        ignoringBlur = true;
+        moveChildBefore(listEl, item, ref || null);
+        item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        handle.focus({ preventScroll: true });
+        ignoringBlur = false;
+        kbMoved = true;
+        animateFlip(beforeRects, item, null, window.scrollY - scrollBefore);
+        const all = itemsOf();
+        announce(t('Сервер «{name}» перемещён на позицию {pos} из {total}.', {
+          name: item.dataset.serverName, pos: all.indexOf(item) + 1, total: all.length,
+        }));
+      }
+    });
+
+    handle.addEventListener('blur', () => {
+      if (ignoringBlur || kbItem !== item) return;
+      endKeyboardGrab(true, false);
+    });
+  });
 }
 
 // infraPost mutates server/FX state then re-renders in place. onDone picks the

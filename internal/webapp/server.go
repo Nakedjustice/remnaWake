@@ -150,6 +150,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/server", s.adminOp("server.save", func() any { return &payments.WebInfraServerInput{} }, ""))
 	mux.HandleFunc("POST /api/admin/server/delete", s.adminIDOp("server.delete"))
 	mux.HandleFunc("POST /api/admin/server/paid", s.adminIDOp("server.paid"))
+	mux.HandleFunc("POST /api/admin/servers/reorder", s.adminOp("server.reorder", func() any { return &payments.AdminReorderInput{} }, ""))
 	mux.HandleFunc("GET /api/admin/fx", s.adminOp("fx.list", nil, ""))
 	mux.HandleFunc("POST /api/admin/fx/manual", s.adminOp("fx.manual.set", func() any { return &payments.AdminFxRateInput{} }, ""))
 	mux.HandleFunc("POST /api/admin/fx/base", s.adminOp("fx.base.set", func() any { return &payments.AdminCurrencyInput{} }, ""))

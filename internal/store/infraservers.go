@@ -24,6 +24,7 @@ type InfraServer struct {
 	PeriodMonths  int
 	NextDueAt     time.Time
 	RemindedStage int
+	SortOrder     int
 	Notes         string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
@@ -38,7 +39,7 @@ func infraDueArg(t time.Time) any {
 }
 
 const infraServerColumns = `id, name, hoster, country, cpu_cores, ram_mb, price, currency,
-	period_months, next_due_at, reminded_stage, notes, created_at, updated_at`
+	period_months, next_due_at, reminded_stage, sort_order, notes, created_at, updated_at`
 
 // scanInfraServer reads one row in infraServerColumns order.
 func scanInfraServer(sc rowScanner) (InfraServer, error) {
@@ -48,7 +49,7 @@ func scanInfraServer(sc rowScanner) (InfraServer, error) {
 		created, upd string
 	)
 	if err := sc.Scan(&srv.ID, &srv.Name, &srv.Hoster, &srv.Country, &srv.CPUCores, &srv.RAMMB,
-		&srv.Price, &srv.Currency, &srv.PeriodMonths, &due, &srv.RemindedStage, &srv.Notes,
+		&srv.Price, &srv.Currency, &srv.PeriodMonths, &due, &srv.RemindedStage, &srv.SortOrder, &srv.Notes,
 		&created, &upd); err != nil {
 		return InfraServer{}, err
 	}
@@ -60,27 +61,28 @@ func scanInfraServer(sc rowScanner) (InfraServer, error) {
 	return srv, nil
 }
 
-// CreateInfraServer inserts a new server and returns its id.
+// CreateInfraServer inserts a new server and returns its id. When SortOrder is
+// zero, the server is appended after the current highest sort_order.
 func (s *Store) CreateInfraServer(ctx context.Context, srv InfraServer) (int64, error) {
 	now := formatTime(time.Now())
 	res, err := s.db.ExecContext(ctx, `
 		INSERT INTO infra_servers
-		  (name, hoster, country, cpu_cores, ram_mb, price, currency, period_months, next_due_at, reminded_stage, notes, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		  (name, hoster, country, cpu_cores, ram_mb, price, currency, period_months, next_due_at, reminded_stage, sort_order, notes, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? > 0 THEN ? ELSE (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM infra_servers) END, ?, ?, ?)
 	`, srv.Name, srv.Hoster, srv.Country, srv.CPUCores, srv.RAMMB, srv.Price, srv.Currency,
-		srv.PeriodMonths, infraDueArg(srv.NextDueAt), srv.RemindedStage, srv.Notes, now, now)
+		srv.PeriodMonths, infraDueArg(srv.NextDueAt), srv.RemindedStage, srv.SortOrder, srv.SortOrder, srv.Notes, now, now)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
 }
 
-// ListInfraServers returns every server, soonest payment due first, then
-// servers without a due date, then by id.
+// ListInfraServers returns every server in its saved display order, falling
+// back to id for ties.
 func (s *Store) ListInfraServers(ctx context.Context) ([]InfraServer, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+infraServerColumns+` FROM infra_servers
-		ORDER BY (next_due_at IS NULL), next_due_at ASC, id ASC
+		ORDER BY sort_order ASC, id ASC
 	`)
 	if err != nil {
 		return nil, err
@@ -142,4 +144,56 @@ func (s *Store) SetInfraServerRemindedStage(ctx context.Context, id int64, stage
 	}
 	n, err := res.RowsAffected()
 	return n > 0, err
+}
+
+// ReorderInfraServers persists a custom display order for infrastructure
+// servers. Existing servers listed in ids come first in that exact order; any
+// remaining servers (for example created concurrently) follow in their prior
+// order so nothing is dropped or reset to zero.
+func (s *Store) ReorderInfraServers(ctx context.Context, ids []int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM infra_servers ORDER BY sort_order ASC, id ASC`)
+	if err != nil {
+		return err
+	}
+	existing, err := scanList(rows, func(r rowScanner) (int64, error) {
+		var id int64
+		return id, r.Scan(&id)
+	})
+	rows.Close()
+	if err != nil {
+		return err
+	}
+
+	present := make(map[int64]bool, len(existing))
+	for _, id := range existing {
+		present[id] = true
+	}
+	ordered := make([]int64, 0, len(existing))
+	seen := make(map[int64]bool, len(existing))
+	for _, id := range ids {
+		if present[id] && !seen[id] {
+			ordered = append(ordered, id)
+			seen[id] = true
+		}
+	}
+	for _, id := range existing {
+		if !seen[id] {
+			ordered = append(ordered, id)
+		}
+	}
+
+	now := formatTime(time.Now())
+	for i, id := range ordered {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE infra_servers SET sort_order = ?, updated_at = ? WHERE id = ?`, i+1, now, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

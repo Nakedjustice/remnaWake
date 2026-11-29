@@ -66,6 +66,11 @@ type AdminIDInput struct {
 	ID int64 `json:"id"`
 }
 
+// AdminReorderInput carries an ordered list of entity IDs.
+type AdminReorderInput struct {
+	IDs []int64 `json:"ids"`
+}
+
 // AdminTariffInput adds or updates one tariff cell.
 type AdminTariffInput struct {
 	Plan   string `json:"plan"` // "" = standard
@@ -392,6 +397,9 @@ var adminOps = map[string]adminOpEntry{
 	}),
 	"server.paid": reg(func(ctx context.Context, s *Service, _ int64, in *AdminIDInput) (any, error) {
 		return nil, s.markInfraServerPaid(ctx, in.ID)
+	}),
+	"server.reorder": reg(func(ctx context.Context, s *Service, _ int64, in *AdminReorderInput) (any, error) {
+		return nil, s.adminReorderInfraServers(ctx, in.IDs)
 	}),
 	"fx.manual.set": reg(func(ctx context.Context, s *Service, _ int64, in *AdminFxRateInput) (any, error) {
 		return nil, s.adminSetManualFxRate(ctx, in.Currency, in.Rate)

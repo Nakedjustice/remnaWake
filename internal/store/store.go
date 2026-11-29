@@ -182,6 +182,7 @@ CREATE TABLE IF NOT EXISTS infra_servers (
   period_months  INTEGER NOT NULL DEFAULT 1,
   next_due_at    TEXT,
   reminded_stage INTEGER NOT NULL DEFAULT 0,
+  sort_order     INTEGER NOT NULL DEFAULT 0,
   notes          TEXT NOT NULL DEFAULT '',
   created_at     TEXT NOT NULL,
   updated_at     TEXT NOT NULL
@@ -237,6 +238,7 @@ func New(path string) (*Store, error) {
 		{"traffic extension columns", ensureTrafficExtensionColumns},
 		{"payment request indexes", ensurePaymentRequestIndexes},
 		{"support tickets", ensureSupportTicketSchema},
+		{"infra server columns", ensureInfraServerColumns},
 	} {
 		if err := m.fn(db); err != nil {
 			_ = db.Close()
@@ -487,4 +489,43 @@ func ensurePaymentRequestIndexes(db *sql.DB) error {
 		DROP INDEX IF EXISTS idx_payment_requests_traffic_active;
 	`)
 	return err
+}
+
+// ensureInfraServerColumns adds the sort_order column to infra_servers when an
+// older database created the table without it, backfilling existing rows in
+// their previous due-date order so the list freezes in place instead of jumping.
+func ensureInfraServerColumns(db *sql.DB) error {
+	existing, err := tableColumns(db, "infra_servers")
+	if err != nil {
+		return err
+	}
+	if existing["sort_order"] {
+		return nil
+	}
+	if _, err := db.Exec(`ALTER TABLE infra_servers ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`SELECT id FROM infra_servers ORDER BY (next_due_at IS NULL), next_due_at ASC, id ASC`)
+	if err != nil {
+		return err
+	}
+	ids, err := scanList(rows, func(r rowScanner) (int64, error) {
+		var id int64
+		return id, r.Scan(&id)
+	})
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for i, id := range ids {
+		if _, err := tx.Exec(`UPDATE infra_servers SET sort_order = ? WHERE id = ?`, i+1, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

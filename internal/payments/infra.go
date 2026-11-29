@@ -196,6 +196,7 @@ type WebInfraServer struct {
 	Converted        bool    `json:"converted"`
 	NextDue          string  `json:"next_due,omitempty"` // DD.MM.YYYY
 	DueStatus        string  `json:"due_status"`         // ok|soon|overdue|none
+	SortOrder        int     `json:"sort_order"`
 	Notes            string  `json:"notes,omitempty"`
 }
 
@@ -204,7 +205,7 @@ func (s *Service) toWebInfraServer(ctx context.Context, base string, srv *store.
 		ID: srv.ID, Name: srv.Name, Hoster: srv.Hoster, Country: srv.Country,
 		CPUCores: srv.CPUCores, RAMMB: srv.RAMMB, RAMLabel: infraRAMLabel(srv.RAMMB),
 		Price: srv.Price, Currency: srv.Currency, PriceLabel: infraPriceLabel(srv.Price, srv.Currency),
-		PeriodMonths: srv.PeriodMonths, Notes: srv.Notes, DueStatus: "none",
+		PeriodMonths: srv.PeriodMonths, SortOrder: srv.SortOrder, Notes: srv.Notes, DueStatus: "none",
 	}
 	w.PeriodCostLabel = fmt.Sprintf(i18n.T("%s / %d мес."), w.PriceLabel, srv.PeriodMonths)
 	if monthly, ok := s.serverMonthlyBase(ctx, base, srv); ok {
@@ -317,6 +318,25 @@ func (s *Service) adminDeleteInfraServer(ctx context.Context, id int64) error {
 	}
 	if !deleted {
 		return ErrInfraServerUnknown
+	}
+	return nil
+}
+
+// adminReorderInfraServers saves the admin's chosen display order for
+// infrastructure servers.
+func (s *Service) adminReorderInfraServers(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return ErrBadInput
+	}
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		if id <= 0 || seen[id] {
+			return ErrBadInput
+		}
+		seen[id] = true
+	}
+	if err := s.store.ReorderInfraServers(ctx, ids); err != nil {
+		return fmt.Errorf("reorder infra servers: %w", err)
 	}
 	return nil
 }
