@@ -170,6 +170,8 @@ var enPayments = map[string]string{
 	"🔕 Напоминания об окончании: выкл":                                     "🔕 Expiry reminders: off",
 	"🔔 Напоминания после окончания: вкл":                                   "🔔 Win-back reminders: on",
 	"🔕 Напоминания после окончания: выкл":                                  "🔕 Win-back reminders: off",
+	"🔔 Предупреждения о трафике: вкл":                                      "🔔 Traffic warnings: on",
+	"🔕 Предупреждения о трафике: выкл":                                     "🔕 Traffic warnings: off",
 
 	// Payment providers (Platega, Telegram Stars, P2P) and the provider picker
 	"Продление подписки":                    "Subscription renewal",

@@ -275,7 +275,7 @@ func (s *Service) maybeNotifyTraffic(ctx context.Context, u *remnawave.User, now
 	}
 	chatID := *u.TelegramID
 	if s.prefs != nil {
-		if muted, err := s.prefs.NotificationMuted(ctx, chatID, store.NotificationExpiry); err != nil {
+		if muted, err := s.prefs.NotificationMuted(ctx, chatID, store.NotificationTraffic); err != nil {
 			logger.Error("check traffic notification mute failed", "err", err.Error(), "chat_id", chatID)
 		} else if muted {
 			return false, false

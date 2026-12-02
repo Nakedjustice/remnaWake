@@ -1139,10 +1139,14 @@ const EN = {
   'Предупреждает за 7, 3 и 1 день до окончания подписки.': 'Warns you 7, 3 and 1 days before your subscription ends.',
   'Напоминания после окончания': 'Win-back reminders',
   'Напомнит вернуться после окончания подписки.': 'Reminds you to come back after it has expired.',
+  'Предупреждения о трафике': 'Traffic warnings',
+  'Предупреждает при расходе 80% и 95% лимита трафика.': 'Warns you when traffic usage reaches 80% and 95% of your limit.',
   '🔔 Напоминания об окончании: вкл': '🔔 Expiry reminders: on',
   '🔕 Напоминания об окончании: выкл': '🔕 Expiry reminders: off',
   '🔔 Напоминания после окончания: вкл': '🔔 Win-back reminders: on',
   '🔕 Напоминания после окончания: выкл': '🔕 Win-back reminders: off',
+  '🔔 Предупреждения о трафике: вкл': '🔔 Traffic warnings: on',
+  '🔕 Предупреждения о трафике: выкл': '🔕 Traffic warnings: off',
   // Free-trial claim (user cabinet)
   '🎁 Бесплатный пробный период': '🎁 Free trial',
   'Создайте профиль и попробуйте сервис бесплатно. Доступно один раз.': 'Create a profile and try the service for free. Available once.',
@@ -2457,7 +2461,7 @@ function subPageTop(title) {
 }
 
 // renderNotifPrefs builds the per-user notification toggles using switches. The
-// two mute flags are independent, mirroring the bot's 🔔 Уведомления card.
+// three mute flags are independent, mirroring the bot's 🔔 Уведомления card.
 function renderNotifPrefs(data) {
   const n = data.notifications || {};
   const card = el('div', 'card');
@@ -2476,6 +2480,7 @@ function renderNotifPrefs(data) {
   };
   mkToggle('expiry', t('Напоминания об окончании'), t('Предупреждает за 7, 3 и 1 день до окончания подписки.'), !n.expiry_muted);
   mkToggle('winback', t('Напоминания после окончания'), t('Напомнит вернуться после окончания подписки.'), !n.winback_muted);
+  mkToggle('traffic', t('Предупреждения о трафике'), t('Предупреждает при расходе 80% и 95% лимита трафика.'), !n.traffic_muted);
   return card;
 }
 

@@ -69,6 +69,7 @@ var callbackRoutes = []struct {
 	{"notif:menu", true, (*Service).handleNotifMenu},
 	{"notif:expiry", true, (*Service).handleNotifExpiry},
 	{"notif:winback", true, (*Service).handleNotifWinback},
+	{"notif:traffic", true, (*Service).handleNotifTraffic},
 	{"reg_confirm", true, (*Service).handleRegisterConfirm},
 	{"reg_cancel", true, (*Service).handleRegisterCancel},
 	{"menu:gift", true, (*Service).handleMenuGift},
@@ -106,14 +107,19 @@ func (s *Service) handleNoop(ctx context.Context, cb *tg.CallbackQuery) bool {
 	return true
 }
 
-// handleNotifExpiry and handleNotifWinback bind the notification kind for the
-// two toggle buttons so they fit the shared route-table signature.
+// handleNotifExpiry, handleNotifWinback and handleNotifTraffic bind the
+// notification kind for the toggle buttons so they fit the shared route-table
+// signature.
 func (s *Service) handleNotifExpiry(ctx context.Context, cb *tg.CallbackQuery) bool {
 	return s.handleNotifToggle(ctx, cb, store.NotificationExpiry)
 }
 
 func (s *Service) handleNotifWinback(ctx context.Context, cb *tg.CallbackQuery) bool {
 	return s.handleNotifToggle(ctx, cb, store.NotificationWinback)
+}
+
+func (s *Service) handleNotifTraffic(ctx context.Context, cb *tg.CallbackQuery) bool {
+	return s.handleNotifToggle(ctx, cb, store.NotificationTraffic)
 }
 
 // assertCallbackOwner resolves the remembered profile a callback targets and

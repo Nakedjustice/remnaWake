@@ -1656,6 +1656,31 @@ func TestHandleNotifications(t *testing.T) {
 		t.Fatalf("service calls = %v", cab.notifSet)
 	}
 
+	req = httptest.NewRequest("POST", "/api/notifications", strings.NewReader(`{"kind":"traffic","muted":true}`))
+	req.Header.Set("Authorization", validAuth(t))
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("traffic notif status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	if len(cab.notifSet) != 2 || cab.notifSet[1] != "traffic:true" {
+		t.Fatalf("service calls after traffic toggle = %v", cab.notifSet)
+	}
+
+	// Verify static UI embeds the traffic notification toggle.
+	req = httptest.NewRequest("GET", "/", nil)
+	w = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("GET / status = %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, want := range []string{"mkToggle('traffic'", "traffic_muted"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("index missing traffic notification marker %q", want)
+		}
+	}
+
 	// No initData → 401.
 	req = httptest.NewRequest("POST", "/api/notifications", strings.NewReader(`{"kind":"expiry","muted":true}`))
 	w = httptest.NewRecorder()

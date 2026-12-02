@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS notification_prefs (
   telegram_id   INTEGER PRIMARY KEY,
   expiry_muted  INTEGER NOT NULL DEFAULT 0,
   winback_muted INTEGER NOT NULL DEFAULT 0,
+  traffic_muted INTEGER NOT NULL DEFAULT 0,
   updated_at    TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS support_messages (
@@ -252,6 +253,7 @@ func New(path string) (*Store, error) {
 		{"payment request indexes", ensurePaymentRequestIndexes},
 		{"support tickets", ensureSupportTicketSchema},
 		{"infra server columns", ensureInfraServerColumns},
+		{"notification prefs columns", ensureNotificationPrefsColumns},
 	} {
 		if err := m.fn(db); err != nil {
 			_ = db.Close()
@@ -408,6 +410,12 @@ func ensureTrafficExtensionColumns(db *sql.DB) error {
 		columnDef{"extra_traffic_bytes", "INTEGER NOT NULL DEFAULT 0"},
 		columnDef{"extension_expires_at", "TEXT"},
 		columnDef{"extension_restored_at", "TEXT"},
+	)
+}
+
+func ensureNotificationPrefsColumns(db *sql.DB) error {
+	return ensureColumns(db, "notification_prefs",
+		columnDef{"traffic_muted", "INTEGER NOT NULL DEFAULT 0"},
 	)
 }
 

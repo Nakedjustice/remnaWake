@@ -445,7 +445,8 @@ func TestRunTrafficAlertsThresholdsDedupAndButton(t *testing.T) {
 		makeUser(3, "ok70", remnawave.StatusActive, "MONTH", 100, 70, 103),
 		makeUser(4, "unlim", remnawave.StatusActive, "NO_RESET", 0, 500, 104),
 		makeUser(5, "disabled", remnawave.StatusDisabled, "MONTH", 100, 99, 105),
-		makeUser(6, "muted", remnawave.StatusActive, "MONTH", 100, 95, 106),
+		makeUser(6, "traffic_muted", remnawave.StatusActive, "MONTH", 100, 95, 106),
+		makeUser(7, "expiry_muted_only", remnawave.StatusActive, "MONTH", 100, 85, 107),
 	}
 
 	st, err := store.New(filepath.Join(t.TempDir(), "test.db"))
@@ -453,8 +454,11 @@ func TestRunTrafficAlertsThresholdsDedupAndButton(t *testing.T) {
 		t.Fatalf("store: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if err := st.SetNotificationPref(context.Background(), 106, store.NotificationExpiry, true); err != nil {
-		t.Fatalf("mute user: %v", err)
+	if err := st.SetNotificationPref(context.Background(), 106, store.NotificationTraffic, true); err != nil {
+		t.Fatalf("mute traffic user: %v", err)
+	}
+	if err := st.SetNotificationPref(context.Background(), 107, store.NotificationExpiry, true); err != nil {
+		t.Fatalf("mute expiry user: %v", err)
 	}
 
 	snd := &fakeSender{}
@@ -467,8 +471,8 @@ func TestRunTrafficAlertsThresholdsDedupAndButton(t *testing.T) {
 	if err := svc.Run(context.Background()); err != nil {
 		t.Fatalf("Run 1: %v", err)
 	}
-	if len(snd.sent) != 2 {
-		t.Fatalf("sent = %d (%+v), want 2 (warn80 and crit95)", len(snd.sent), snd.sent)
+	if len(snd.sent) != 3 {
+		t.Fatalf("sent = %d (%+v), want 3 (warn80, crit95, expiry_muted_only)", len(snd.sent), snd.sent)
 	}
 	if snd.sent[0].chatID != 101 || !strings.Contains(snd.sent[0].text, "80%") || snd.sent[0].kb != btn {
 		t.Fatalf("unexpected 80%% alert: %+v", snd.sent[0])
@@ -476,8 +480,11 @@ func TestRunTrafficAlertsThresholdsDedupAndButton(t *testing.T) {
 	if snd.sent[1].chatID != 102 || !strings.Contains(snd.sent[1].text, "95%") {
 		t.Fatalf("unexpected 95%% alert: %+v", snd.sent[1])
 	}
-	if len(pay.remembered) != 2 {
-		t.Fatalf("remembered = %d, want 2", len(pay.remembered))
+	if snd.sent[2].chatID != 107 || !strings.Contains(snd.sent[2].text, "80%") {
+		t.Fatalf("expiry-muted user 107 must still receive traffic alert: %+v", snd.sent[2])
+	}
+	if len(pay.remembered) != 3 {
+		t.Fatalf("remembered = %d, want 3", len(pay.remembered))
 	}
 
 	// Second run in the same MONTH cycle deduplicates both alerts.

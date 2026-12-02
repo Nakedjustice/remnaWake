@@ -6,7 +6,7 @@
 
 - **Net profit statistics:** Added net profit calculation (`Revenue − Expenses`) across `/stats`, payment analytics (`WebAdminStats` / `WebPaymentAnalytics`), and the Mini App Statistics view.
 - **Admin audit log:** Added persistent `admin_audit_log` recording for `RunAdminOp` actions (with 180-day retention), `/audit` command, `adm:audit` callback view, `GET /api/admin/audit` endpoint, and Mini App `Журнал действий` tab.
-- **Proactive traffic consumption alerts:** Notify users at 80% and 95% of their active traffic reset cycle with a quick `📊 Докупить трафик` action button.
+- **Proactive traffic consumption alerts:** Notify users at 80% and 95% of their active traffic reset cycle with a quick `📊 Докупить трафик` action button, with an independent per-user **Traffic warnings** (`traffic_muted`) toggle in the bot `🔔 Уведомления` card and Mini App Settings.
 - **Segmented broadcasts & live cancellation:** Added audience segments (`All`, `Active`, `Expiring ≤ 7 d.`, `Expired` with multi-profile priority), recipient count preview, and live stop controls (`adm:bc_seg:*`, `adm:bc_stop`, `GET /api/admin/broadcast/status`, `POST /api/admin/broadcast/cancel`) in both Telegram bot and Mini App.
 - **Configurable pre-expiry reminders (`EXPIRY_DAYS`):** Support configuring pre-expiry reminder days via `EXPIRY_DAYS` environment variable and runtime Mini App Settings (`POST /api/admin/expiry-days`) with persisted override.
 - **Telegram Stars refund & post-charge recovery:** Added `↩️ Вернуть Stars` (`stars_refund:<id>`, Telegram Bot API `refundStarPayment`, audited as `stars.refund`) and post-charge admin failure alerts with retry (`ok:<id>`) and refund buttons.

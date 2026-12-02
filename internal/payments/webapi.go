@@ -113,6 +113,7 @@ type WebReferral struct {
 type WebNotifPrefs struct {
 	ExpiryMuted  bool `json:"expiry_muted"`
 	WinbackMuted bool `json:"winback_muted"`
+	TrafficMuted bool `json:"traffic_muted"`
 }
 
 // WebTrialResult is returned after a successful free-trial claim from the mini
@@ -293,11 +294,15 @@ func (s *Service) CabinetData(ctx context.Context, telegramID int64) (*WebCabine
 	}
 
 	// Per-user notification mute toggles (always present so the card can render).
-	expiryMuted, winbackMuted, err := s.store.GetNotificationPrefs(ctx, telegramID)
+	prefs, err := s.store.GetNotificationPrefs(ctx, telegramID)
 	if err != nil {
 		s.logger.Error("webapp: get notification prefs failed", "err", err.Error())
 	}
-	out.Notifications = &WebNotifPrefs{ExpiryMuted: expiryMuted, WinbackMuted: winbackMuted}
+	out.Notifications = &WebNotifPrefs{
+		ExpiryMuted:  prefs.ExpiryMuted,
+		WinbackMuted: prefs.WinbackMuted,
+		TrafficMuted: prefs.TrafficMuted,
+	}
 
 	// Offer the free trial only to enabled deployments where this user has no
 	// linked profile yet.
@@ -312,10 +317,11 @@ func (s *Service) CabinetData(ctx context.Context, telegramID int64) (*WebCabine
 }
 
 // SetNotificationPref toggles one of the user's notification mute flags from the
-// mini app (kind must be store.NotificationExpiry or store.NotificationWinback).
+// mini app (kind must be store.NotificationExpiry, store.NotificationWinback,
+// or store.NotificationTraffic).
 func (s *Service) SetNotificationPref(ctx context.Context, telegramID int64, kind string, muted bool) error {
 	switch kind {
-	case store.NotificationExpiry, store.NotificationWinback:
+	case store.NotificationExpiry, store.NotificationWinback, store.NotificationTraffic:
 	default:
 		return ErrBadInput
 	}

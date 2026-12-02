@@ -97,8 +97,14 @@ func TestWebSetNotificationPref(t *testing.T) {
 	if err := svc.SetNotificationPref(ctx, 777, store.NotificationExpiry, true); err != nil {
 		t.Fatalf("set pref: %v", err)
 	}
-	if em, _, _ := st.GetNotificationPrefs(ctx, 777); !em {
+	if prefs, _ := st.GetNotificationPrefs(ctx, 777); !prefs.ExpiryMuted {
 		t.Fatal("expiry should be muted")
+	}
+	if err := svc.SetNotificationPref(ctx, 777, store.NotificationTraffic, true); err != nil {
+		t.Fatalf("set traffic pref: %v", err)
+	}
+	if prefs, _ := st.GetNotificationPrefs(ctx, 777); !prefs.TrafficMuted {
+		t.Fatal("traffic should be muted")
 	}
 	if err := svc.SetNotificationPref(ctx, 777, "bogus", true); !errors.Is(err, ErrBadInput) {
 		t.Fatalf("unknown kind err = %v, want ErrBadInput", err)
