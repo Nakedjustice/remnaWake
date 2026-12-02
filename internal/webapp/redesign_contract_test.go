@@ -80,6 +80,12 @@ func TestWalletCabinetUIContract(t *testing.T) {
 		`wallet-action`,
 		`function haptic(`,
 		`const CLIENT_ICONS = {`,
+		`fonts/gost-type-a.woff2`,
+		`field-block`,
+		`squad-chips`,
+		`stats-tabs`,
+		`stats-hero`,
+		`function hasNativeBack()`,
 	} {
 		if !strings.Contains(src, want) {
 			t.Fatalf("wallet cabinet UI contract is missing %q", want)

@@ -97,7 +97,7 @@ func TestFrontendIsRevalidatedNotCachedBlindly(t *testing.T) {
 }
 
 func TestFontsAreCachedLongAndLeftUncompressed(t *testing.T) {
-	w := getStatic(t, "/fonts/onest-latin.woff2", true, nil)
+	w := getStatic(t, "/fonts/gost-type-a.woff2", true, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}

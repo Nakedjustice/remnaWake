@@ -22,19 +22,14 @@
 <title>Личный кабинет</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-  /* Onest — bundled locally (Telegram Mini Apps can't rely on Google Fonts). */
-  @font-face { font-family:'Onest'; font-style:normal; font-weight:400 800; font-display:swap;
-    src:url('fonts/onest-cyrillic-ext.woff2') format('woff2');
-    unicode-range:U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F; }
-  @font-face { font-family:'Onest'; font-style:normal; font-weight:400 800; font-display:swap;
-    src:url('fonts/onest-cyrillic.woff2') format('woff2');
-    unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116; }
-  @font-face { font-family:'Onest'; font-style:normal; font-weight:400 800; font-display:swap;
-    src:url('fonts/onest-latin-ext.woff2') format('woff2');
-    unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
-  @font-face { font-family:'Onest'; font-style:normal; font-weight:400 800; font-display:swap;
-    src:url('fonts/onest-latin.woff2') format('woff2');
-    unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+  /* GOST Type A (ГОСТ 2.304-81 Тип А) — bundled locally. */
+  @font-face {
+    font-family: 'GOST Type A';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('fonts/gost-type-a.woff2') format('woff2');
+  }
 
   /* ---- Adaptive Telegram Wallet Design Tokens ---- */
   :root,
@@ -192,57 +187,62 @@
     margin: 0;
     width: 100%; max-width: 460px; min-height: 100vh; min-height: 100dvh; margin-inline: auto;
     padding: calc(10px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));
-    font-family: 'Onest', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: 'GOST Type A', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+    line-height: 1.38;
+    letter-spacing: 0.015em;
     color: var(--text);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
 
-  /* ---- Header / top chrome (Wallet compact chrome) ---- */
-  #topbar { margin: 0 0 14px; }
-  .topbar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .topbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  /* ---- Header / top chrome (compact single-row Wallet chrome) ---- */
+  #topbar { margin: 0 0 12px; }
+  #topbar[hidden] { display: none; }
+  .topbar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; }
+  .topbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
   .mode-pill {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border);
-    background: var(--surface); color: var(--text); font-size: 13px; font-weight: 700;
-    cursor: pointer; margin: 0; width: auto; box-shadow: var(--shadow-card);
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 6px 12px 6px 9px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-size: 14px; font-weight: 600;
+    cursor: pointer; margin: 0; width: auto; box-shadow: var(--shadow-card); flex: none;
   }
   .mode-pill svg { width: 15px; height: 15px; flex: none; }
-  .mode-pill.admin-tag { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-bd); box-shadow: none; }
   .top-actions { display: flex; align-items: center; gap: 8px; flex: none; }
   .icon-btn {
-    display: grid; place-items: center; width: 38px; height: 38px; margin: 0; padding: 0;
+    display: grid; place-items: center; width: 36px; height: 36px; margin: 0; padding: 0;
     border-radius: 50%; cursor: pointer; box-shadow: var(--shadow-card);
     background: var(--surface); color: var(--text); border: 1px solid var(--border);
   }
   .icon-btn:active:not(:disabled) { transform: scale(0.93); background: var(--surface-2); }
   .icon-btn.accent { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-bd); box-shadow: none; }
   .icon-btn svg { width: 18px; height: 18px; }
-  .brand { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 12px 2px 0; }
+  .brand { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 8px 2px 0; }
   .brand[hidden] { display: none; }
-  .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--hint); }
-  h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.025em; margin: 0; }
+  .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hint); }
+  h1 { font-size: 26px; font-weight: 600; letter-spacing: 0.01em; margin: 0; line-height: 1.15; }
 
   .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px; flex-shrink: 0; }
+  .seg[hidden] { display: none; }
   .seg-btn {
     width: auto; margin: 0; border: 0; cursor: pointer;
-    padding: 5px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+    padding: 5px 11px; border-radius: 999px; font-size: 14px; font-weight: 600;
     background: transparent; color: var(--hint); font-family: inherit;
     box-shadow: none;
     transition: transform .16s cubic-bezier(.2,.8,.2,1), background-color .16s, color .16s, box-shadow .16s;
   }
   .seg-btn.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14); }
   .theme-seg { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; border-radius: 14px; }
-  .theme-seg .seg-btn { padding: 9px 8px; border-radius: 10px; font-size: 13px; text-align: center; }
+  .theme-seg.two-col { grid-template-columns: repeat(2, 1fr); }
+  .theme-seg .seg-btn { padding: 8px; border-radius: 10px; font-size: 15px; text-align: center; }
 
   /* ---- Cards ---- */
   .card {
     background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
     padding: 16px; margin-bottom: 12px; box-shadow: var(--shadow-card);
   }
-  .card h2 { font-size: 16px; font-weight: 800; margin: 0 0 10px; letter-spacing: -0.015em; }
-  .hint { color: var(--hint); font-size: 13px; line-height: 1.5; margin-top: 6px; }
+  .card h2 { font-size: 18px; font-weight: 600; margin: 0 0 10px; letter-spacing: 0.01em; }
+  .hint { color: var(--hint); font-size: 14px; line-height: 1.45; margin-top: 6px; }
   .section-title { font-size: 12px; font-weight: 750; letter-spacing: 0.05em; text-transform: uppercase; color: var(--hint); margin: 18px 8px 8px; }
 
   .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 9px 0; font-size: 14.5px; border-top: 1px solid var(--divider); }
@@ -740,8 +740,81 @@
   .admin-support-avatar { display: grid; width: 40px; height: 40px; flex: none; place-items: center;
     border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
 
+  /* ---- User card vertical fields & squad chips ---- */
+  .user-summary { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
+  .user-summary-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .user-summary-name { font-size: 20px; font-weight: 600; word-break: break-word; }
+  .user-summary-meta { color: var(--hint); font-size: 14px; }
+  .field-block { padding: 12px 0; border-top: 1px solid var(--divider); display: flex; flex-direction: column; gap: 8px; }
+  .field-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .field-label { font-size: 15px; font-weight: 600; color: var(--text); line-height: 1.3; }
+  .field-hint { font-size: 13px; color: var(--hint); }
+  .field-control { display: flex; align-items: center; gap: 8px; }
+  .field-control input, .field-control select { margin-top: 0; flex: 1 1 auto; min-width: 0; }
+  .field-control button { width: auto; flex: none; margin: 0; padding: 11px 16px; font-size: 15px; border-radius: 12px; white-space: nowrap; }
+  .squad-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .squad-chip {
+    display: inline-flex; align-items: center; gap: 6px; width: auto; margin: 0;
+    padding: 8px 14px; border-radius: 999px; font-size: 15px; font-weight: 600;
+    border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); box-shadow: none;
+  }
+  .squad-chip.selected { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .squad-chip svg { width: 15px; height: 15px; flex: none; }
+
+  /* ---- Decluttered Statistics (Hero + 3 tabs + compact KV cards) ---- */
+  .stats-tabs {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin: 0 0 12px;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px;
+  }
+  .stats-tab {
+    margin: 0; padding: 8px 6px; border-radius: 10px; border: 0;
+    background: transparent; color: var(--hint); font-size: 15px; font-weight: 600; box-shadow: none;
+  }
+  .stats-tab.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14); }
+  .stats-hero {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+    padding: 18px 16px 16px; margin-bottom: 12px; box-shadow: var(--shadow-card);
+  }
+  .stats-hero-label { font-size: 13px; color: var(--hint); text-transform: uppercase; letter-spacing: 0.05em; }
+  .stats-hero-profit { margin-top: 4px; font-size: 32px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .stats-hero-profit.positive { color: var(--tone-active); }
+  .stats-hero-profit.negative { color: var(--tone-expired); }
+  .stats-hero-sub {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--divider);
+  }
+  .stats-hero-metric .lbl { font-size: 13px; color: var(--hint); }
+  .stats-hero-metric .admin-stat-value { margin-top: 2px; font-size: 20px; font-weight: 600; letter-spacing: 0.01em; }
+  .stats-kv-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+    padding: 4px 16px; margin-bottom: 12px; box-shadow: var(--shadow-card);
+  }
+  .stats-kv-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    width: 100%; margin: 0; padding: 11px 0; border: 0; border-top: 1px solid var(--divider); border-radius: 0;
+    background: transparent; color: var(--text); font-size: 15px; font-weight: 400; text-align: left; box-shadow: none;
+  }
+  .stats-kv-row:first-child { border-top: 0; }
+  .stats-kv-row.tappable { cursor: pointer; }
+  .stats-kv-row.tappable:active { opacity: .72; transform: none; filter: none; }
+  .stats-kv-row .k { color: var(--hint); min-width: 0; }
+  .stats-kv-row .v-wrap { display: inline-flex; align-items: center; gap: 6px; flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .analytics-group {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+    padding: 4px 16px; margin-bottom: 12px; box-shadow: var(--shadow-card);
+  }
+  .analytics-group details { border-top: 1px solid var(--divider); }
+  .analytics-group details:first-child { border-top: 0; }
+  .analytics-group summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 13px 0; font-size: 15px; font-weight: 600; list-style: none;
+  }
+  .analytics-group summary::-webkit-details-marker { display: none; }
+  .analytics-summary-val { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .analytics-group .stats-kv-row { padding: 8px 0; font-size: 14.5px; }
+
   /* ---- Detached frosted-glass dockbar (Cabinet & Admin navigation) ---- */
-  body.has-dock { padding-bottom: calc(98px + env(safe-area-inset-bottom)); }
+  body.has-dock { padding-bottom: calc(108px + env(safe-area-inset-bottom)); }
   .dock {
     position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom));
     transform: translateX(-50%); width: calc(100% - 28px); max-width: calc(460px - 28px);
@@ -929,6 +1002,7 @@ window.addEventListener('storage', (e) => {
   }
 });
 
+const topbarEl = document.getElementById('topbar');
 const statusEl = document.getElementById('status');
 const appEl = document.getElementById('app');
 const titleEl = document.getElementById('title');
@@ -1688,6 +1762,23 @@ const EN = {
   'Оплата': 'Payments',
   'Доступ': 'Access',
   'Админ-панель': 'Admin panel',
+  'Язык': 'Language',
+  '7 дн.': '7d',
+  '30 дн.': '30d',
+  '90 дн.': '90d',
+  'Сводка': 'Summary',
+  'История': 'History',
+  'Панель': 'Panel',
+  'Детали за период': 'Period breakdown',
+  'Операторская аналитика': 'Operator analytics',
+  'Лимит устройств': 'Device limit',
+  'Лимит трафика, GB': 'Traffic limit, GB',
+  '0 — без ограничения': '0 — unlimited',
+  'Стратегия сброса': 'Reset strategy',
+  'Сквады': 'Squads',
+  'Сохранить': 'Save',
+  'Отключить подписку': 'Disable subscription',
+  'Включить подписку': 'Enable subscription',
 };
 
 const API_ERROR_TEXT = {
@@ -2674,6 +2765,11 @@ const CLIENT_ICONS = {
 let inAdminMode = false;
 let nativeBackHandler = null;
 
+function hasNativeBack() {
+  return Boolean(tg && tg.BackButton && tg.platform && tg.platform !== 'unknown'
+    && (!tg.isVersionAtLeast || tg.isVersionAtLeast('6.1')));
+}
+
 function setNativeBack(handler) {
   try {
     if (!tg || !tg.BackButton) return;
@@ -2693,18 +2789,25 @@ function setHeaderTitle(text) {
   if (text) {
     titleEl.textContent = text;
     brandBarEl.hidden = false;
+    topbarEl.hidden = false;
   } else {
     brandBarEl.hidden = true;
+    topbarEl.hidden = true;
   }
 }
 
-// renderTopActions fills the compact top-right utility cluster: theme toggle,
-// plus either support + admin shield (cabinet mode) or "← Account" pill (admin).
+// renderTopActions fills the compact top chrome: on linked cabinet home and
+// admin tabs, language lives in Settings so the header stays calm and uncluttered.
 function renderTopActions(data) {
   topActionsEl.textContent = '';
 
   const existingModePill = topbarLeftEl.querySelector('.mode-pill');
   if (existingModePill) existingModePill.remove();
+
+  // Keep EN/RU in the top bar only when the user isn't linked yet (no Settings tab).
+  const showTopLang = !inAdminMode && !(data && data.linked);
+  langSegEl.hidden = !showTopLang;
+
   if (inAdminMode) {
     const backCabinet = el('button', 'mode-pill');
     backCabinet.appendChild(svg(CLIENT_ICONS.back));
@@ -2773,8 +2876,8 @@ function hideDock() {
   document.body.classList.remove('has-dock');
 }
 
-// renderThemeSetting builds the 3-state appearance card (Auto / Light / Dark)
-// inside user Settings.
+// renderThemeSetting builds the Appearance & Language card (Auto / Light / Dark
+// plus RU / EN) inside user Settings.
 function renderThemeSetting() {
   const card = el('div', 'card');
   card.appendChild(el('h2', null, t('Оформление')));
@@ -2785,7 +2888,7 @@ function renderThemeSetting() {
     : t('Тема автоматически подстраивается под Telegram или системные настройки.');
   card.appendChild(el('div', 'hint', desc));
   const seg = el('div', 'seg theme-seg');
-  seg.style.marginTop = '12px';
+  seg.style.marginTop = '10px';
   [
     ['auto', t('Авто')],
     ['light', t('Светлая')],
@@ -2801,6 +2904,28 @@ function renderThemeSetting() {
     seg.appendChild(b);
   });
   card.appendChild(seg);
+
+  const langLbl = el('div', 'field-label', t('Язык'));
+  langLbl.style.marginTop = '14px';
+  card.appendChild(langLbl);
+  const langSeg = el('div', 'seg theme-seg two-col');
+  langSeg.style.marginTop = '8px';
+  [['ru', 'Русский'], ['en', 'English']].forEach(([code, label]) => {
+    const b = el('button', 'seg-btn' + (LANG === code ? ' active' : ''), label);
+    b.onclick = () => {
+      if (LANG === code) return;
+      haptic('select');
+      LANG = code;
+      localStorage.setItem(LANG_KEY, LANG);
+      applyStaticText();
+      renderLangSeg();
+      if (!drawerEl.classList.contains('open')) drawerEl.textContent = '';
+      renderTopActions(cabinetData);
+      currentRender();
+    };
+    langSeg.appendChild(b);
+  });
+  card.appendChild(langSeg);
   return card;
 }
 
@@ -2919,21 +3044,23 @@ function menuCard(title, hint, buttons) {
   return card;
 }
 
-// backBar is the header card shown atop every sub-view: a back chip that
-// returns to the given view, then the screen title. Also wires tg.BackButton.
+// backBar is the sub-view header: hides the main top bar, wires Telegram's
+// native BackButton, and omits the duplicate HTML back chip inside Telegram.
 function backBar(title, onBack) {
   const backFn = onBack || showHome;
   setHeaderTitle('');
   setNativeBack(backFn);
   const wrap = el('div');
   const bar = el('div', 'backbar');
-  const chip = el('button', 'back-chip');
-  chip.setAttribute('aria-label', t('Назад'));
-  chip.appendChild(svg(CLIENT_ICONS.back));
-  chip.onclick = () => { haptic('select'); backFn(); };
-  bar.appendChild(chip);
+  if (!hasNativeBack()) {
+    const chip = el('button', 'back-chip');
+    chip.setAttribute('aria-label', t('Назад'));
+    chip.appendChild(svg(CLIENT_ICONS.back));
+    chip.onclick = () => { haptic('select'); backFn(); };
+    bar.appendChild(chip);
+  }
   if (title) bar.appendChild(el('div', 'profile-name', title));
-  wrap.appendChild(bar);
+  if (bar.childNodes.length) wrap.appendChild(bar);
   return wrap;
 }
 
@@ -3389,6 +3516,7 @@ let adminActionCenterError = '';
 let adminPaymentFilters = { days: 30, status: 'all', provider: 'all', kind: 'all', query: '', page: 1 };
 let activeAdminTab = 'overview';
 let activeAdminSettingsTab = 'all';
+let activeAdminStatsTab = 'summary';
 
 // infraActionOpen tracks which Action Center infrastructure item is expanded
 // inline on the hub (one at a time). It survives in-place re-renders so a
@@ -4761,11 +4889,15 @@ function renderUserCard(container, user) {
     }
   };
 
-  const info = el('div', 'item');
-  info.appendChild(el('div', 'info', t('Имя: ') + user.username));
-  info.appendChild(el('div', 'info', t('Статус: ') + user.status));
-  info.appendChild(el('div', 'info', t('Подписка до: ') + user.expire_at));
-  container.appendChild(info);
+  const summary = el('div', 'user-summary');
+  const head = el('div', 'user-summary-head');
+  head.appendChild(el('div', 'user-summary-name', user.username));
+  const active = user.status === 'ACTIVE';
+  const stBadge = el('span', 'admin-status' + (active ? '' : ' inactive'), user.status);
+  head.appendChild(stBadge);
+  summary.appendChild(head);
+  summary.appendChild(el('div', 'user-summary-meta', t('Подписка до: ') + (user.expire_at || '—')));
+  container.appendChild(summary);
 
   // Expiry +/- days. Stacked into two rows so the custom-days input stays
   // readable on slim displays: custom days + apply on top, fixed amounts below.
@@ -4803,48 +4935,54 @@ function renderUserCard(container, user) {
     renderUserCard(container, res.user);
   }));
 
-  // HWID limit.
-  container.appendChild(numberField(t('📱 Лимит устройств (0 — без ограничения)'), user.hwid_limit, v => update({ hwid_limit: v })));
-  // Traffic limit GB.
-  container.appendChild(numberField(t('📊 Лимит трафика, GB (0 — без ограничения)'), user.traffic_limit_gb, v => update({ traffic_gb: v })));
+  // HWID limit & Traffic limit GB (vertical label -> input + save row).
+  container.appendChild(numberField(t('Лимит устройств'), user.hwid_limit, v => update({ hwid_limit: v }), t('0 — без ограничения')));
+  container.appendChild(numberField(t('Лимит трафика, GB'), user.traffic_limit_gb, v => update({ traffic_gb: v }), t('0 — без ограничения')));
 
   // Reset strategy.
-  const rs = el('div', 'item');
-  rs.appendChild(el('div', 'info', t('🔄 Стратегия сброса')));
+  const rs = el('div', 'field-block');
+  rs.appendChild(el('div', 'field-label', t('Стратегия сброса')));
+  const rsCtrl = el('div', 'field-control');
   const rsSel = el('select');
   ['NO_RESET', 'DAY', 'WEEK', 'MONTH'].forEach(s => {
     const opt = Object.assign(el('option', null, s), { value: s });
     if (s === user.reset_strategy) opt.selected = true;
     rsSel.appendChild(opt);
   });
-  rs.appendChild(rsSel);
-  const rsSave = el('button', null, t('💾 Сохранить'));
+  rsCtrl.appendChild(rsSel);
+  const rsSave = el('button', null, t('Сохранить'));
   rsSave.onclick = () => update({ reset_strategy: rsSel.value });
-  rs.appendChild(rsSave);
+  rsCtrl.appendChild(rsSave);
+  rs.appendChild(rsCtrl);
   container.appendChild(rs);
 
-  // Status toggle.
-  const st = el('div', 'item');
-  const active = user.status === 'ACTIVE';
-  const stBtn = el('button', active ? 'secondary' : null, active ? t('⛔ Отключить подписку') : t('✅ Включить подписку'));
-  stBtn.onclick = () => update({ status: active ? 'DISABLED' : 'ACTIVE' });
-  st.appendChild(stBtn);
-  container.appendChild(st);
-
-  // Squad checkboxes.
-  const sq = el('div', 'item');
-  sq.appendChild(el('div', 'info', t('🛡 Сквады')));
+  // Squads (label above wrapping chip group — never squeezes text).
+  const sq = el('div', 'field-block');
+  sq.appendChild(el('div', 'field-label', t('Сквады')));
+  const chips = el('div', 'squad-chips');
   (user.squads || []).forEach(s => {
-    const btn = el('button', s.selected ? null : 'secondary', (s.selected ? '✅ ' : '⬜ ') + s.name);
+    const btn = el('button', 'squad-chip' + (s.selected ? ' selected' : ''));
+    if (s.selected) btn.appendChild(svg('M20 6L9 17l-5-5'));
+    btn.appendChild(el('span', null, s.name));
     btn.onclick = () => {
+      haptic('select');
       const next = (user.squads || []).filter(x => x.selected).map(x => x.uuid);
       const i = next.indexOf(s.uuid);
       if (i >= 0) next.splice(i, 1); else next.push(s.uuid);
       update({ squad_uuids: next });
     };
-    sq.appendChild(btn);
+    chips.appendChild(btn);
   });
+  sq.appendChild(chips);
   container.appendChild(sq);
+
+  // Status toggle (full-width clean action button at the bottom of the card).
+  const st = el('div', 'field-block');
+  const stBtn = el('button', active ? 'secondary' : null, active ? t('Отключить подписку') : t('Включить подписку'));
+  stBtn.style.marginTop = '0';
+  stBtn.onclick = () => update({ status: active ? 'DISABLED' : 'ACTIVE' });
+  st.appendChild(stBtn);
+  container.appendChild(st);
 }
 
 // renderManualPaymentSection lets admins record an out-of-band payment for a
@@ -4947,20 +5085,26 @@ function renderManualPaymentSection(user, onSaved) {
   return box;
 }
 
-// numberField builds a labelled numeric input with a save button.
-function numberField(label, value, onSave) {
-  const item = el('div', 'item');
-  item.appendChild(el('div', 'info', label));
+// numberField builds a vertically stacked labelled numeric input + save button
+// so long Russian labels never get squeezed into single-letter columns.
+function numberField(label, value, onSave, hintText) {
+  const block = el('div', 'field-block');
+  const head = el('div', 'field-block-head');
+  head.appendChild(el('div', 'field-label', label));
+  if (hintText) head.appendChild(el('span', 'field-hint', hintText));
+  block.appendChild(head);
+  const ctrl = el('div', 'field-control');
   const input = Object.assign(el('input'), { type: 'number', value: value });
-  item.appendChild(input);
-  const save = el('button', null, t('💾 Сохранить'));
+  ctrl.appendChild(input);
+  const save = el('button', null, t('Сохранить'));
   save.onclick = () => {
     const n = parseInt(input.value, 10);
     if (isNaN(n) || n < 0) { tg.showAlert(t('Введите целое число ≥ 0.')); return; }
     onSave(n);
   };
-  item.appendChild(save);
-  return item;
+  ctrl.appendChild(save);
+  block.appendChild(ctrl);
+  return block;
 }
 
 // adminSubTop is the back bar shown atop every admin sub-view; the sub-view's
@@ -5091,6 +5235,7 @@ function openActionCenterItem(item, button) {
         query: filter.query || '',
         page: 1,
       };
+      activeAdminStatsTab = (filter.status || filter.query || filter.provider || filter.kind) ? 'history' : 'summary';
       showAdminStats();
       return;
     case 'updates':
@@ -6257,9 +6402,51 @@ function renderInfraFx(fx) {
   return card;
 }
 
-// Admin sub-views: each renders the back bar plus the relevant existing
-// section cards, reading from the cached adminData so language switches and
-// in-place mutations re-render correctly.
+function statsKVCard(title, rows) {
+  const section = el('section', 'admin-section');
+  if (title) section.appendChild(el('div', 'admin-section-label', title));
+  const card = el('div', 'stats-kv-card');
+  rows.forEach(([label, value, onClick]) => {
+    const tag = onClick ? 'button' : 'div';
+    const r = el(tag, 'stats-kv-row' + (onClick ? ' tappable' : ''));
+    r.appendChild(el('span', 'k', label));
+    const vWrap = el('span', 'v-wrap');
+    vWrap.appendChild(el('span', null, String(value)));
+    if (onClick) {
+      vWrap.appendChild(el('span', 'admin-chevron', '›'));
+      r.onclick = () => { haptic('select'); onClick(); };
+    }
+    r.appendChild(vWrap);
+    card.appendChild(r);
+  });
+  section.appendChild(card);
+  return section;
+}
+
+function renderStatsHero(analytics) {
+  const hero = el('div', 'stats-hero');
+  const profitText = String(analytics.net_profit_label || analytics.total_revenue_label || '0');
+  const isPos = profitText.startsWith('+');
+  const isNeg = profitText.startsWith('-') || profitText.startsWith('−');
+  hero.appendChild(el('div', 'stats-hero-label', t('Прибыль')));
+  const val = el('div', 'stats-hero-profit' + (isPos ? ' positive' : (isNeg ? ' negative' : '')), profitText);
+  hero.appendChild(val);
+
+  const sub = el('div', 'stats-hero-sub');
+  const addSub = (lbl, v) => {
+    const box = el('div', 'stats-hero-metric');
+    box.appendChild(el('div', 'lbl', lbl));
+    box.appendChild(el('div', 'admin-stat-value', String(v || '0')));
+    sub.appendChild(box);
+  };
+  addSub(t('Выручка'), analytics.total_revenue_label);
+  addSub(t('Расходы'), analytics.expenses_label);
+  hero.appendChild(sub);
+  return hero;
+}
+
+// Admin sub-views: Statistics is organized into 3 calm tabs (Summary / History / Panel)
+// with a compact 7d/30d/90d range switcher and a Wallet-style profit hero card.
 async function showAdminStats() {
   currentRender = showAdminStats;
   showLoadingView('stats', t('Статистика'), title => adminPageTop(title));
@@ -6286,17 +6473,47 @@ async function showAdminStats() {
   appEl.textContent = '';
   appEl.appendChild(adminPageTop(t('Статистика')));
 
+  const tabsBar = el('div', 'stats-tabs');
+  tabsBar.setAttribute('role', 'tablist');
+  const panels = {};
+  [
+    ['summary', t('Сводка')],
+    ['history', t('История')],
+    ['panel', t('Панель')],
+  ].forEach(([id, label]) => {
+    const btn = el('button', 'stats-tab' + (activeAdminStatsTab === id ? ' active' : ''), label);
+    btn.dataset.tab = id;
+    btn.onclick = () => {
+      if (activeAdminStatsTab === id) return;
+      haptic('select');
+      activeAdminStatsTab = id;
+      tabsBar.querySelectorAll('.stats-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+      range.hidden = id === 'panel';
+      Object.keys(panels).forEach(k => { panels[k].hidden = k !== id; });
+    };
+    tabsBar.appendChild(btn);
+  });
+  appEl.appendChild(tabsBar);
+
   const range = el('div', 'payment-range');
-  [[7, t('Последние 7 дней')], [30, t('Последние 30 дней')], [90, t('Последние 90 дней')]].forEach(([days, label]) => {
+  [[7, t('7 дн.')], [30, t('30 дн.')], [90, t('90 дн.')]].forEach(([days, label]) => {
     const button = el('button', days === f.days ? 'active' : '', label);
-    button.onclick = () => { adminPaymentFilters.days = days; adminPaymentFilters.page = 1; showAdminStats(); };
+    button.onclick = () => {
+      if (adminPaymentFilters.days === days) return;
+      haptic('select');
+      adminPaymentFilters.days = days;
+      adminPaymentFilters.page = 1;
+      showAdminStats();
+    };
     range.appendChild(button);
   });
+  range.hidden = activeAdminStatsTab === 'panel';
   appEl.appendChild(range);
-  appEl.appendChild(paymentStatsCard(t('Платежи и выручка'), [
-    [t('Выручка'), analytics.total_revenue_label],
-    [t('Расходы'), analytics.expenses_label],
-    [t('Прибыль'), analytics.net_profit_label],
+
+  // Tab 1: Summary (Profit hero, compact period breakdown, chart, providers, collapsible operator analytics)
+  const summaryPane = el('div');
+  summaryPane.appendChild(renderStatsHero(analytics));
+  summaryPane.appendChild(statsKVCard(t('Детали за период'), [
     [t('в т.ч. подписки'), analytics.revenue_label],
     [t('в т.ч. подарки'), analytics.gift_revenue_label],
     [t('в т.ч. приглашения'), analytics.invite_revenue_label],
@@ -6305,39 +6522,51 @@ async function showAdminStats() {
     [t('Ожидают подтверждения'), analytics.pending],
     [t('Конверсия'), `${analytics.conversion_rate}%`],
   ]));
-  appEl.appendChild(renderOperatorAnalytics(operatorAnalytics));
-  if (stats && stats.infra_servers !== undefined) {
-    appEl.appendChild(paymentStatsCard(t('Инфраструктура'), [
-      [t('Серверов'), stats.infra_servers],
-      [t('Расходы в месяц'), stats.infra_monthly_cost_label],
-    ]));
-  }
-  appEl.appendChild(renderPaymentChart(analytics, report.days));
-  appEl.appendChild(renderPaymentProviders(analytics.providers || []));
-  appEl.appendChild(renderPaymentHistory(report));
+  summaryPane.appendChild(renderPaymentChart(analytics, report.days));
+  summaryPane.appendChild(renderPaymentProviders(analytics.providers || []));
+  summaryPane.appendChild(renderOperatorAnalytics(operatorAnalytics));
+  panels.summary = summaryPane;
+  appEl.appendChild(summaryPane);
 
+  // Tab 2: History (search, filters, payment records)
+  const historyPane = el('div');
+  historyPane.appendChild(renderPaymentHistory(report));
+  panels.history = historyPane;
+  appEl.appendChild(historyPane);
+
+  // Tab 3: Panel (users cohorts, infrastructure, gifts, invites)
+  const panelPane = el('div');
   if (stats) {
-    const userTile = (label, value, cohort) =>
+    const userRow = (label, value, cohort) =>
       [label, value, () => showUserAdmin({ cohort, title: label, onBack: showAdminStats })];
-    appEl.appendChild(paymentStatsCard(t('Пользователи панели'), [
-      userTile(t('Всего'), stats.users_total, 'total'),
-      userTile(t('Активные'), stats.users_active, 'active'),
-      userTile(t('Истекают в ближайшие 7 дней'), stats.users_expiring_soon, 'expiring_soon'),
-      userTile(t('Истекшие'), stats.users_expired, 'expired'),
-      userTile(t('С привязанным Telegram'), stats.users_linked, 'linked'),
+    panelPane.appendChild(statsKVCard(t('Пользователи панели'), [
+      userRow(t('Всего'), stats.users_total, 'total'),
+      userRow(t('Активные'), stats.users_active, 'active'),
+      userRow(t('Истекают в ближайшие 7 дней'), stats.users_expiring_soon, 'expiring_soon'),
+      userRow(t('Истекшие'), stats.users_expired, 'expired'),
+      userRow(t('С привязанным Telegram'), stats.users_linked, 'linked'),
     ]));
-    appEl.appendChild(paymentStatsCard(t('Подарочные коды'), [
+    if (stats.infra_servers !== undefined) {
+      panelPane.appendChild(statsKVCard(t('Инфраструктура'), [
+        [t('Серверов'), stats.infra_servers, showAdminServers],
+        [t('Расходы в месяц'), stats.infra_monthly_cost_label],
+      ]));
+    }
+    panelPane.appendChild(statsKVCard(t('Подарочные коды'), [
       [t('Ожидают оплаты'), stats.gifts_pending, () => showAdminGiftRequests(showAdminStats)],
       [t('Выданы'), stats.gifts_issued, () => showAdminGiftCodes(showAdminStats)],
       [t('Активированы'), stats.gifts_activated, () => showAdminGiftCodes(showAdminStats)],
     ]));
-    appEl.appendChild(paymentStatsCard(t('👥 Приглашения'), [
+    panelPane.appendChild(statsKVCard(t('Приглашения'), [
       [t('Ожидают одобрения'), stats.invites_pending, () => showAdminInviteRequests(showAdminStats)],
     ]));
   } else {
-    const warning = el('div', 'admin-card admin-empty', t('Статистика пользователей временно недоступна.'));
-    appEl.appendChild(warning);
+    panelPane.appendChild(el('div', 'admin-card admin-empty', t('Статистика пользователей временно недоступна.')));
   }
+  panels.panel = panelPane;
+  appEl.appendChild(panelPane);
+
+  Object.keys(panels).forEach(k => { panels[k].hidden = k !== activeAdminStatsTab; });
   statusEl.hidden = true;
   appEl.hidden = false;
 }
@@ -6523,59 +6752,80 @@ function renderPaymentProviders(providers) {
 function renderOperatorAnalytics(analytics) {
   const fragment = document.createDocumentFragment();
   if (!analytics) return fragment;
+  const section = el('section', 'admin-section');
+  section.appendChild(el('div', 'admin-section-label', t('Операторская аналитика')));
+  const group = el('div', 'analytics-group');
+
+  const addAccordion = (title, headline, rows) => {
+    const d = el('details');
+    const sum = el('summary');
+    sum.appendChild(el('span', null, title));
+    sum.appendChild(el('span', 'analytics-summary-val', String(headline)));
+    d.appendChild(sum);
+    rows.forEach(([k, v]) => {
+      const r = el('div', 'stats-kv-row');
+      r.appendChild(el('span', 'k', k));
+      r.appendChild(el('span', 'v-wrap', String(v)));
+      d.appendChild(r);
+    });
+    group.appendChild(d);
+  };
+
   const revenue = analytics.revenue || {};
-  fragment.appendChild(paymentStatsCard(t('Локальная аналитика'), [
+  addAccordion(t('Локальная аналитика'), revenue.total_revenue_label || '0', [
     [t('Выручка'), revenue.total_revenue_label || '0'],
     [t('в т.ч. подписки'), revenue.subscription_revenue_label || '0'],
     [t('в т.ч. доп. трафик'), revenue.traffic_extension_revenue_label || '0'],
     [t('в т.ч. подарки'), revenue.gift_revenue_label || '0'],
     [t('в т.ч. приглашения'), revenue.invite_revenue_label || '0'],
-  ]));
+  ]);
 
   const renewals = analytics.renewals || {};
-  fragment.appendChild(paymentStatsCard(t('Продления'), [
+  addAccordion(t('Продления'), renewals.payments || 0, [
     [t('Платежей'), renewals.payments || 0],
     [t('Профилей'), renewals.unique_profiles || 0],
     [t('Повторных профилей'), renewals.repeat_profiles || 0],
     [t('Месяцев добавлено'), compactMetric(renewals.months_added)],
     [t('Средний срок'), compactMetric(renewals.average_months)],
-  ]));
+  ]);
 
   const churn = analytics.churn_winback || {};
-  fragment.appendChild(paymentStatsCard(t('Отток и winback'), [
+  addAccordion(t('Отток и winback'), percentMetric(churn.winback_conversion_rate), [
     [t('Локально истекшие'), churn.local_lapsed_users || 0],
     [t('Winback отправлено'), churn.winback_sent || 0],
     [t('Winback оплатили'), churn.winback_converted || 0],
     [t('Конверсия winback'), percentMetric(churn.winback_conversion_rate)],
-  ]));
+  ]);
 
   const referrals = analytics.referrals || {};
-  fragment.appendChild(paymentStatsCard(t('Рефералы'), [
+  addAccordion(t('Рефералы'), percentMetric(referrals.conversion_rate), [
     [t('Создано'), referrals.created || 0],
     [t('Начислено'), referrals.credited || 0],
     [t('Ожидают'), referrals.pending || 0],
     [t('Конверсия рефералов'), percentMetric(referrals.conversion_rate)],
-  ]));
+  ]);
 
   const gifts = analytics.gifts || {};
-  fragment.appendChild(paymentStatsCard(t('Подарки по воронке'), [
+  addAccordion(t('Подарки по воронке'), gifts.revenue_label || '0', [
     [t('Создано за период'), gifts.created || 0],
     [t('Ожидают'), gifts.pending || 0],
     [t('Выданы'), gifts.issued || 0],
     [t('Активированы за период'), gifts.redeemed || 0],
     [t('Доход подарков'), gifts.revenue_label || '0'],
-  ]));
+  ]);
 
   const traffic = analytics.traffic_extensions || {};
-  fragment.appendChild(paymentStatsCard(t('Доп. трафик'), [
+  addAccordion(t('Доп. трафик'), traffic.revenue_label || '0', [
     [t('Продано пакетов'), traffic.confirmed || 0],
     [t('Ожидают'), traffic.pending || 0],
     [t('Активно сейчас'), traffic.active || 0],
     [t('Восстановлено'), traffic.restored || 0],
     [t('ГБ продано'), compactMetric(traffic.traffic_gb)],
     [t('Доход доп. трафика'), traffic.revenue_label || '0'],
-  ]));
+  ]);
 
+  section.appendChild(group);
+  fragment.appendChild(section);
   if ((analytics.provider_mix || []).length) {
     fragment.appendChild(renderOperatorProviderMix(analytics.provider_mix));
   }
