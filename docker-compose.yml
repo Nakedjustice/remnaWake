@@ -38,6 +38,12 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    healthcheck:
+      test: ["/app/bot", "--healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     # One-tap auto-update: install.sh can write docker-compose.override.yml with
     # the Watchtower service below, put the bot and watchtower on a shared
     # network, and set in .env:

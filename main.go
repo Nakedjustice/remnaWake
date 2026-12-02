@@ -2,12 +2,16 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -27,6 +31,17 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--healthcheck" {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		err := runHealthcheck(ctx, os.Getenv, &http.Client{Timeout: 3 * time.Second})
+		cancel()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+
 	bootLogger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
 	cfg, err := config.Load()
@@ -47,6 +62,7 @@ func main() {
 		"run_on_start", cfg.RunOnStart,
 		"payment_notifications_enabled", len(cfg.Telegram.AdminIDs) > 0,
 		"webapp_enabled", cfg.WebApp.Enabled(),
+		"expiry_days", cfg.ExpiryDays,
 		"winback_enabled", cfg.Winback.Enabled,
 		"winback_days", cfg.Winback.Days,
 		"lang", string(cfg.Lang),
@@ -67,7 +83,9 @@ func main() {
 	}
 	defer db.Close()
 
-	pay := payments.New(db, bot, rwClient, rwCreator{rwClient}, rwUpdater{rwClient}, newRWFinder(rwClient), rwRegistrar{rwClient}, rwCreator{rwClient}, cfg.Telegram.AdminIDs, cfg.Currency, cfg.DryRun, logger)
+	finder := newRWFinder(rwClient)
+	creator := rwCreator{c: rwClient, cache: finder.users}
+	pay := payments.New(db, bot, rwExtender{c: rwClient, cache: finder.users}, creator, rwUpdater{c: rwClient, cache: finder.users}, finder, rwRegistrar{c: rwClient, cache: finder.users}, creator, cfg.Telegram.AdminIDs, cfg.Currency, cfg.DryRun, logger)
 	// Live FX rates power infrastructure-cost conversion; best-effort, with
 	// admin-entered manual rates as the fallback when the source is unreachable.
 	pay.SetForex(forex.NewClient())
@@ -93,11 +111,13 @@ func main() {
 	})
 	pay.InitReferral(cfg.Referral.Enabled, cfg.Referral.InviterDays, cfg.Referral.InviteeDays)
 	pay.InitBackupConfig(cfg.Backup.Enabled, cfg.Backup.IntervalDays)
+	pay.InitExpiryDays(cfg.ExpiryDays)
 	var winbackDays []int
 	if cfg.Winback.Enabled {
 		winbackDays = cfg.Winback.Days
 	}
 	svc := notify.NewService(rwClient, bot, pay, db, db, logger, cfg.DryRun, winbackDays)
+	svc.SetExpiryDaysFunc(pay.ExpiryDays)
 	// Reminders may only go out around RUN_AT. Otherwise a RUN_ON_START sweep
 	// after an off-hour restart pages everyone at the restart time (e.g. 00:09)
 	// instead of the configured hour. TZ and RUN_AT are already validated in
@@ -113,6 +133,15 @@ func main() {
 
 	rootCtx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	pay.SetShutdownContext(rootCtx)
+	var bgWG sync.WaitGroup
+	goTracked := func(fn func()) {
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			fn()
+		}()
+	}
 
 	if me, err := bot.GetMe(rootCtx); err != nil {
 		logger.Warn("getMe failed, gift deep links will fall back to raw codes", "err", err.Error())
@@ -129,7 +158,7 @@ func main() {
 				logger.Warn("set admin bot commands failed", "err", err.Error(), "admin_id", adminID)
 			}
 		}
-		go pollTelegramCallbacks(rootCtx, bot, pay, logger)
+		goTracked(func() { pollTelegramCallbacks(rootCtx, bot, pay, logger) })
 
 		if cfg.AutoUpdate.Enabled {
 			if cfg.AutoUpdate.WatchtowerConfigured() {
@@ -144,7 +173,7 @@ func main() {
 			logger.Info("autoupdate enabled", "image", cfg.AutoUpdate.Image,
 				"interval", checker.Interval().String(),
 				"watchtower", cfg.AutoUpdate.WatchtowerConfigured())
-			go checker.Run(rootCtx)
+			goTracked(func() { checker.Run(rootCtx) })
 		}
 
 		if cfg.XrayChecker.Enabled() {
@@ -153,7 +182,7 @@ func main() {
 			mon := xraychecker.NewMonitor(xc, db, pay, cfg.XrayChecker.PollInterval, logger)
 			logger.Info("xray checker enabled", "url", cfg.XrayChecker.URL,
 				"interval", cfg.XrayChecker.PollInterval.String())
-			go mon.Run(rootCtx)
+			goTracked(func() { mon.Run(rootCtx) })
 		}
 		// The dashboard link is independent of metrics polling: admins can open the
 		// checker's own web UI even when the bot does not poll its /metrics.
@@ -181,19 +210,24 @@ func main() {
 	// only acts when Platega is configured.
 	if cfg.WebApp.Enabled() || cfg.Platega.Enabled() {
 		srv := webapp.NewServer(pay, pay, pay, cfg.Telegram.BotToken, logger)
-		go func() {
+		srv.SetHealthCheck(db.Ping)
+		goTracked(func() {
 			if err := srv.Run(rootCtx, cfg.WebApp.Listen); err != nil {
 				logger.Error("http server failed", "err", err.Error())
 			}
-		}()
+		})
+	}
+
+	if cfg.Platega.Enabled() || cfg.Stars.Available() {
+		goTracked(func() { runPaymentReconciler(rootCtx, pay) })
 	}
 
 	if cfg.RunOnStart {
-		go func() {
+		goTracked(func() {
 			runCtx, runCancel := context.WithTimeout(rootCtx, 5*time.Minute)
 			defer runCancel()
 			svc.Run(runCtx)
-		}()
+		})
 	}
 
 	job := scheduler.New(func(ctx context.Context) {
@@ -208,11 +242,22 @@ func main() {
 		}
 		pay.RunInfraPaymentReminders(ctx)
 		pay.RunTrafficExtensionResets(ctx)
+		pay.RunPendingCleanup(ctx)
 		pay.RunScheduledBackup(ctx)
 		if n, err := db.DeleteResolvedGiftCodes(ctx); err != nil {
 			logger.Error("gift cleanup failed", "err", err.Error())
 		} else if n > 0 {
 			logger.Info("gift cleanup done", "deleted", n)
+		}
+		if n, err := db.DeleteOldNotifications(ctx, time.Now().AddDate(0, 0, -90)); err != nil {
+			logger.Error("notification cleanup failed", "err", err.Error())
+		} else if n > 0 {
+			logger.Info("notification cleanup done", "deleted", n)
+		}
+		if n, err := db.DeleteOldAdminAudit(ctx, time.Now().AddDate(0, 0, -180)); err != nil {
+			logger.Error("audit cleanup failed", "err", err.Error())
+		} else if n > 0 {
+			logger.Info("audit cleanup done", "deleted", n)
 		}
 	}, logger, cfg.Scheduler.Timezone, cfg.Scheduler.RunAt)
 	sched, err := job.Start(rootCtx)
@@ -220,10 +265,37 @@ func main() {
 		logger.Error("scheduler start failed", "err", err.Error())
 		os.Exit(1)
 	}
-	defer sched.Shutdown()
 
 	<-rootCtx.Done()
-	logger.Info("shutdown signal received, exiting")
+	logger.Info("shutdown signal received, draining background tasks")
+	_ = sched.Shutdown()
+	done := make(chan struct{})
+	go func() {
+		bgWG.Wait()
+		pay.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		logger.Info("shutdown complete")
+	case <-time.After(10 * time.Second):
+		logger.Warn("shutdown drain timed out, exiting")
+	}
+}
+
+func runPaymentReconciler(ctx context.Context, pay *payments.Service) {
+	ticker := time.NewTicker(3 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runCtx, cancel := context.WithTimeout(ctx, time.Minute)
+			pay.RunPendingPaymentReconcile(runCtx)
+			cancel()
+		}
+	}
 }
 
 func redactURL(raw string) string {
@@ -395,6 +467,7 @@ func adminBotCommands() []tgbot.BotCommand {
 	return append(userBotCommands(),
 		tgbot.BotCommand{Command: "admin", Description: i18n.T("Панель администратора")},
 		tgbot.BotCommand{Command: "stats", Description: i18n.T("Статистика")},
+		tgbot.BotCommand{Command: "audit", Description: i18n.T("Журнал действий")},
 		tgbot.BotCommand{Command: "backup", Description: i18n.T("Резервная копия базы данных")},
 		tgbot.BotCommand{Command: "checkupdates", Description: i18n.T("Проверить обновления")},
 		tgbot.BotCommand{Command: "setupdateinterval", Description: i18n.T("Интервал проверки обновлений")},
@@ -487,9 +560,27 @@ func (f rwFinder) listAllFromPanel(ctx context.Context) ([]payments.Subscriber, 
 	return mapSubscribers(us), nil
 }
 
+// rwExtender adapts *remnawave.Client to payments.Extender and invalidates the
+// panel user snapshot whenever a subscription is extended.
+type rwExtender struct {
+	c     *remnawave.Client
+	cache *panelUserCache
+}
+
+func (e rwExtender) ExtendSubscription(ctx context.Context, userID int64, newExpireAt time.Time) error {
+	if err := e.c.ExtendSubscription(ctx, userID, newExpireAt); err != nil {
+		return err
+	}
+	e.cache.invalidate()
+	return nil
+}
+
 // rwCreator adapts *remnawave.Client to payments.Creator and
 // payments.SquadLister.
-type rwCreator struct{ c *remnawave.Client }
+type rwCreator struct {
+	c     *remnawave.Client
+	cache *panelUserCache
+}
 
 func (f rwCreator) CreateUser(ctx context.Context, spec payments.CreateUserSpec) (*payments.CreatedUser, error) {
 	u, err := f.c.CreateUser(ctx, remnawave.CreateUserSpec{
@@ -504,6 +595,7 @@ func (f rwCreator) CreateUser(ctx context.Context, spec payments.CreateUserSpec)
 	if err != nil {
 		return nil, err
 	}
+	f.cache.invalidate()
 	return &payments.CreatedUser{ID: u.ID, Username: u.Username, SubscriptionURL: u.SubscriptionURL}, nil
 }
 
@@ -552,18 +644,28 @@ func (d rwDeviceManager) DeleteDevice(ctx context.Context, userID int64, hwid st
 }
 
 // rwRegistrar adapts *remnawave.Client to payments.Registrar.
-type rwRegistrar struct{ c *remnawave.Client }
+type rwRegistrar struct {
+	c     *remnawave.Client
+	cache *panelUserCache
+}
 
 func (r rwRegistrar) SetTelegramID(ctx context.Context, userID, telegramID int64) error {
-	return r.c.SetTelegramID(ctx, userID, telegramID)
+	if err := r.c.SetTelegramID(ctx, userID, telegramID); err != nil {
+		return err
+	}
+	r.cache.invalidate()
+	return nil
 }
 
 // rwUpdater adapts *remnawave.Client to payments.UserUpdater, converting the
 // payments-local UserPatch to remnawave.UserPatch.
-type rwUpdater struct{ c *remnawave.Client }
+type rwUpdater struct {
+	c     *remnawave.Client
+	cache *panelUserCache
+}
 
 func (u rwUpdater) UpdateUser(ctx context.Context, userID int64, patch payments.UserPatch) error {
-	return u.c.UpdateUser(ctx, userID, remnawave.UserPatch{
+	if err := u.c.UpdateUser(ctx, userID, remnawave.UserPatch{
 		ExpireAt:             patch.ExpireAt,
 		HwidDeviceLimit:      patch.HwidDeviceLimit,
 		TrafficLimitBytes:    patch.TrafficLimitBytes,
@@ -571,11 +673,19 @@ func (u rwUpdater) UpdateUser(ctx context.Context, userID int64, patch payments.
 		Status:               patch.Status,
 		ActiveInternalSquads: patch.ActiveInternalSquads,
 		Tag:                  patch.Tag,
-	})
+	}); err != nil {
+		return err
+	}
+	u.cache.invalidate()
+	return nil
 }
 
 func (u rwUpdater) ResetUserTraffic(ctx context.Context, userID int64) error {
-	return u.c.ResetUserTraffic(ctx, userID)
+	if err := u.c.ResetUserTraffic(ctx, userID); err != nil {
+		return err
+	}
+	u.cache.invalidate()
+	return nil
 }
 
 // plategaGateway adapts *platega.Client to payments.PlategaGateway, flattening
@@ -643,4 +753,54 @@ func toSubscriber(u remnawave.User) payments.Subscriber {
 		SquadUUIDs:           squadUUIDs,
 		SquadNames:           squadNames,
 	}
+}
+
+func runHealthcheck(ctx context.Context, getenv func(string) string, httpClient *http.Client) error {
+	webURL := strings.TrimSpace(getenv("WEBAPP_URL"))
+	plategaOn := strings.TrimSpace(getenv("PLATEGA_MERCHANT_ID")) != "" && strings.TrimSpace(getenv("PLATEGA_SECRET")) != ""
+	if webURL != "" || plategaOn {
+		listen := strings.TrimSpace(getenv("WEBAPP_LISTEN"))
+		if listen == "" {
+			listen = ":8080"
+		}
+		target := healthcheckURL(listen)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if err != nil {
+			return fmt.Errorf("healthcheck request: %w", err)
+		}
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return fmt.Errorf("healthcheck http: %w", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("healthcheck status %d", resp.StatusCode)
+		}
+		return nil
+	}
+
+	dbPath := strings.TrimSpace(getenv("DB_PATH"))
+	if dbPath == "" {
+		dbPath = "/data/bot.db"
+	}
+	db, err := sql.Open("sqlite", "file:"+dbPath+"?mode=ro&_pragma=busy_timeout(2000)")
+	if err != nil {
+		return fmt.Errorf("healthcheck open db: %w", err)
+	}
+	defer db.Close()
+	if err := db.PingContext(ctx); err != nil {
+		return fmt.Errorf("healthcheck ping db: %w", err)
+	}
+	return nil
+}
+
+func healthcheckURL(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil || port == "" {
+		return "http://127.0.0.1:8080/healthz"
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/healthz"
 }

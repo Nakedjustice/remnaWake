@@ -55,3 +55,15 @@ func (c *panelUserCache) list(ctx context.Context) ([]payments.Subscriber, error
 	c.fetchedAt = c.now()
 	return subs, nil
 }
+
+// invalidate drops the cached snapshot so the next list call reads fresh data
+// from the panel immediately after a mutation.
+func (c *panelUserCache) invalidate() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.snapshot = nil
+	c.fetchedAt = time.Time{}
+	c.mu.Unlock()
+}

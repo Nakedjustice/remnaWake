@@ -57,6 +57,9 @@ func (s *Service) HandleAdminCommand(ctx context.Context, m *tg.Message) bool {
 	case "/stats":
 		s.sendAdminStats(ctx, chatID)
 		return true
+	case "/audit":
+		s.sendAdminAuditLog(ctx, chatID)
+		return true
 	case "/backup":
 		s.cmdBackup(ctx, chatID)
 		return true
@@ -147,19 +150,88 @@ func (s *Service) consumeAdminInput(ctx context.Context, m *tg.Message) bool {
 // The step goes back to adminInputNone so further chat is not intercepted; the
 // draft stays in pendingBroadcast until the admin presses a confirm button.
 func (s *Service) consumeBroadcastText(ctx context.Context, chatID int64, text string) bool {
+	seg := BroadcastSegmentAll
 	s.mutateAdminInput(chatID, func(st *adminInputState) {
 		st.step = adminInputNone
 		st.pendingBroadcast = text
+		if st.pendingBroadcastSegment != "" {
+			seg = st.pendingBroadcastSegment
+		} else {
+			st.pendingBroadcastSegment = BroadcastSegmentAll
+		}
 	})
-	kb := &tg.InlineKeyboardMarkup{
-		InlineKeyboard: [][]tg.InlineKeyboardButton{{
-			{Text: i18n.T("✅ Отправить"), CallbackData: "adm:bc_send"},
-			{Text: i18n.T("❌ Отмена"), CallbackData: "adm:bc_cancel"},
-		}},
-	}
-	_, _ = s.bot.SendPlainWithKeyboard(ctx, chatID,
-		i18n.T("Текст рассылки:\n\n")+text+i18n.T("\n\nОтправить всем пользователям?"), kb)
+	s.sendBroadcastPreview(ctx, chatID, 0, text, seg)
 	return true
+}
+
+func (s *Service) sendBroadcastPreview(ctx context.Context, chatID, editMsgID int64, text, segment string) {
+	seg, ok := normalizeBroadcastSegment(segment)
+	if !ok {
+		seg = BroadcastSegmentAll
+	}
+	var counts *WebBroadcastCounts
+	if s.finder != nil {
+		if subs, err := s.finder.ListAll(ctx); err == nil {
+			c := broadcastAudienceCounts(subs, s.now())
+			counts = &c
+		}
+	}
+
+	segmentBtnLabel := func(target string, n int, hasCounts bool) string {
+		prefix := ""
+		if target == seg {
+			prefix = "• "
+		}
+		name := broadcastSegmentLabel(target)
+		if hasCounts {
+			return fmt.Sprintf("%s%s (%d)", prefix, name, n)
+		}
+		return prefix + name
+	}
+	hasCounts := counts != nil
+	var c WebBroadcastCounts
+	if counts != nil {
+		c = *counts
+	}
+
+	audienceLine := broadcastSegmentLabel(seg)
+	if counts != nil {
+		var recipientCount int
+		switch seg {
+		case BroadcastSegmentActive:
+			recipientCount = c.Active
+		case BroadcastSegmentExpiring:
+			recipientCount = c.Expiring
+		case BroadcastSegmentExpired:
+			recipientCount = c.Expired
+		default:
+			recipientCount = c.All
+		}
+		audienceLine = fmt.Sprintf(i18n.T("%s (%d чел.)"), broadcastSegmentLabel(seg), recipientCount)
+	}
+
+	kb := &tg.InlineKeyboardMarkup{
+		InlineKeyboard: [][]tg.InlineKeyboardButton{
+			{
+				{Text: i18n.T("✅ Отправить"), CallbackData: "adm:bc_send"},
+				{Text: i18n.T("❌ Отмена"), CallbackData: "adm:bc_cancel"},
+			},
+			{
+				{Text: segmentBtnLabel(BroadcastSegmentAll, c.All, hasCounts), CallbackData: "adm:bc_seg:all"},
+				{Text: segmentBtnLabel(BroadcastSegmentActive, c.Active, hasCounts), CallbackData: "adm:bc_seg:active"},
+			},
+			{
+				{Text: segmentBtnLabel(BroadcastSegmentExpiring, c.Expiring, hasCounts), CallbackData: "adm:bc_seg:expiring"},
+				{Text: segmentBtnLabel(BroadcastSegmentExpired, c.Expired, hasCounts), CallbackData: "adm:bc_seg:expired"},
+			},
+		},
+	}
+	msg := i18n.T("Текст рассылки:\n\n") + text + fmt.Sprintf(i18n.T("\n\nАудитория: %s\nЗапустить рассылку?"), audienceLine)
+	if editMsgID > 0 {
+		_ = s.bot.EditMessageText(ctx, chatID, editMsgID, msg, kb)
+		return
+	}
+	_, _ = s.bot.SendPlainWithKeyboard(ctx, chatID, msg, kb)
 }
 
 func (s *Service) consumeRequisitesText(ctx context.Context, chatID int64, text string) bool {
@@ -248,6 +320,7 @@ func (s *Service) SendAdminMenu(ctx context.Context, chatID int64) {
 	rows := [][]tg.InlineKeyboardButton{
 		{{Text: i18n.T("🚨 Центр действий"), CallbackData: "adm:pending"}},
 		{{Text: i18n.T("📊 Статистика"), CallbackData: "adm:stats"}},
+		{{Text: i18n.T("📋 Журнал действий"), CallbackData: "adm:audit"}},
 		{{Text: i18n.T("📦 Создать резервную копию"), CallbackData: "adm:backup"}},
 		{{Text: i18n.T("📋 Посмотреть тарифы"), CallbackData: "adm:tariffs"}},
 		{{Text: i18n.T("➕ Добавить тариф"), CallbackData: "adm:addtariff"}},

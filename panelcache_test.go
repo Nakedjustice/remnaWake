@@ -130,3 +130,33 @@ func TestPanelUserCacheDoesNotCacheFailures(t *testing.T) {
 		t.Fatalf("panel fetched %d times, want a retry after the failure", got)
 	}
 }
+
+func TestPanelUserCacheInvalidateForcesNextFetch(t *testing.T) {
+	f := &countingFetch{subs: []payments.Subscriber{{RemnawaveID: 1, Username: "old"}}}
+	clock := time.Unix(1700000000, 0)
+	c := newTestCache(f, func() time.Time { return clock })
+
+	subs, err := c.list(context.Background())
+	if err != nil {
+		t.Fatalf("initial list: %v", err)
+	}
+	if len(subs) != 1 || subs[0].Username != "old" {
+		t.Fatalf("initial subs = %+v", subs)
+	}
+
+	c.invalidate()
+	f.subs = []payments.Subscriber{{RemnawaveID: 1, Username: "new"}}
+
+	// Still within the 15s TTL, invalidate must force a fresh fetch.
+	clock = clock.Add(time.Second)
+	subs, err = c.list(context.Background())
+	if err != nil {
+		t.Fatalf("post-invalidate list: %v", err)
+	}
+	if got := f.count(); got != 2 {
+		t.Fatalf("panel fetched %d times, want 2 after invalidate", got)
+	}
+	if len(subs) != 1 || subs[0].Username != "new" {
+		t.Fatalf("refreshed subs = %+v, want updated username", subs)
+	}
+}

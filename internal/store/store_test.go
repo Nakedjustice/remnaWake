@@ -182,3 +182,31 @@ func TestPaymentRequestsLifecycle(t *testing.T) {
 		t.Fatalf("missing: %+v err %v", missing, err)
 	}
 }
+
+func TestNewConfiguresSingleConnectionAndPragmas(t *testing.T) {
+	st := newTestStore(t)
+	if got := st.db.Stats().MaxOpenConnections; got != 1 {
+		t.Fatalf("MaxOpenConnections = %d, want 1", got)
+	}
+	var journalMode string
+	if err := st.db.QueryRow(`PRAGMA journal_mode`).Scan(&journalMode); err != nil {
+		t.Fatalf("PRAGMA journal_mode: %v", err)
+	}
+	if journalMode != "wal" {
+		t.Fatalf("journal_mode = %q, want wal", journalMode)
+	}
+	var synchronous int
+	if err := st.db.QueryRow(`PRAGMA synchronous`).Scan(&synchronous); err != nil {
+		t.Fatalf("PRAGMA synchronous: %v", err)
+	}
+	if synchronous != 1 {
+		t.Fatalf("synchronous = %d, want 1 (NORMAL)", synchronous)
+	}
+}
+
+func TestPing(t *testing.T) {
+	st := newTestStore(t)
+	if err := st.Ping(context.Background()); err != nil {
+		t.Fatalf("Ping: %v", err)
+	}
+}

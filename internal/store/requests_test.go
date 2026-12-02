@@ -331,3 +331,64 @@ func TestCreateConfirmedPaymentRequest(t *testing.T) {
 		t.Fatalf("analytics = %+v err=%v", analytics, err)
 	}
 }
+
+func TestExpireStalePendingPaymentRequests(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	oldStamp := formatTime(now.Add(-48 * time.Hour))
+
+	makeReq := func(provider, txnID string, backdate bool) int64 {
+		id, err := st.CreatePaymentRequest(ctx, PaymentRequest{
+			RemnawaveID: 1, Username: "alice", TelegramID: 10,
+			Months: 1, Price: 100, ExpireAt: now.AddDate(0, 1, 0),
+			Provider: provider, ProviderTxnID: txnID,
+		})
+		if err != nil {
+			t.Fatalf("create %s: %v", provider, err)
+		}
+		if backdate {
+			if _, err := st.db.ExecContext(ctx, `UPDATE payment_requests SET created_at = ? WHERE id = ?`, oldStamp, id); err != nil {
+				t.Fatalf("backdate %d: %v", id, err)
+			}
+		}
+		return id
+	}
+
+	oldPlatega := makeReq("platega", "tx-1", true)
+	freshPlatega := makeReq("platega", "tx-2", false)
+	oldUnpaidStars := makeReq("telegram_stars", "", true)
+	oldPaidStars := makeReq("telegram_stars", "charge-99", true)
+	oldP2P := makeReq("p2p", "", true)
+
+	cutoff := now.Add(-24 * time.Hour)
+	n1, err := st.ExpireStalePendingPaymentRequests(ctx, "platega", cutoff, now)
+	if err != nil || n1 != 1 {
+		t.Fatalf("expire platega = %d err=%v, want 1", n1, err)
+	}
+	n2, err := st.ExpireStalePendingPaymentRequests(ctx, "telegram_stars", cutoff, now)
+	if err != nil || n2 != 1 {
+		t.Fatalf("expire stars = %d err=%v, want 1 (unpaid only)", n2, err)
+	}
+	// p2p cutoff 7d shouldn't expire a 48h request
+	n3, err := st.ExpireStalePendingPaymentRequests(ctx, "p2p", now.Add(-7*24*time.Hour), now)
+	if err != nil || n3 != 0 {
+		t.Fatalf("expire p2p (7d) = %d err=%v, want 0", n3, err)
+	}
+
+	assertStatus := func(id int64, want string) {
+		t.Helper()
+		r, err := st.GetPaymentRequest(ctx, id)
+		if err != nil || r == nil {
+			t.Fatalf("get %d: %v %+v", id, err, r)
+		}
+		if r.Status != want {
+			t.Fatalf("req %d status = %q, want %q", id, r.Status, want)
+		}
+	}
+	assertStatus(oldPlatega, "rejected")
+	assertStatus(freshPlatega, "pending")
+	assertStatus(oldUnpaidStars, "rejected")
+	assertStatus(oldPaidStars, "pending") // paid Stars request must never auto-expire
+	assertStatus(oldP2P, "pending")
+}

@@ -46,6 +46,7 @@ var callbackRoutes = []struct {
 	{"back:", false, (*Service).handleBack},
 	{"ok:", false, (*Service).handleConfirm},
 	{"rej:", false, (*Service).handleReject},
+	{"stars_refund:", false, (*Service).handleStarsRefund},
 	{"menu:tariffs", true, (*Service).handleMenuTariffs},
 	{"menu:cabinet", true, (*Service).handleMenuCabinet},
 	{"cab:pay:", false, (*Service).handleCabinetPay},
@@ -821,6 +822,7 @@ var admRoutes = []struct {
 }{
 	{"adm:menu", true, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.SendAdminMenu(ctx, cb.From.ID) }},
 	{"adm:pending", true, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.sendPendingSummary(ctx, cb.From.ID) }},
+	{"adm:audit", true, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.sendAdminAuditLog(ctx, cb.From.ID) }},
 	{"adm:pd:", false, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.sendPendingCategory(ctx, cb.From.ID, strings.TrimPrefix(cb.Data, "adm:pd:")) }},
 	{"adm:tariffs", true, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.sendAdminTariffs(ctx, cb.From.ID) }},
 	{"adm:stats", true, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.sendAdminStats(ctx, cb.From.ID) }},
@@ -893,8 +895,10 @@ var admRoutes = []struct {
 	{"adm:sup:re:", false, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.startAdminTicketReply(ctx, cb.From.ID, cb.Data) }},
 	{"adm:sup:cl:", false, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.handleAdminTicketClose(ctx, cb.From.ID, cb.Data) }},
 	{"adm:bcast", true, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.startBroadcastFlow(ctx, cb.From.ID) }},
+	{"adm:bc_seg:", false, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.handleBroadcastSegment(ctx, cb.From.ID, cb) }},
 	{"adm:bc_send", true, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.handleBroadcastSend(ctx, cb.From.ID, cb) }},
 	{"adm:bc_cancel", true, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.handleBroadcastCancel(ctx, cb.From.ID, cb) }},
+	{"adm:bc_stop", true, func(s *Service, ctx context.Context, cb *tg.CallbackQuery) { s.handleBroadcastStop(ctx, cb.From.ID, cb) }},
 }
 
 func (s *Service) sendAdminTariffs(ctx context.Context, chatID int64) {
@@ -1116,15 +1120,39 @@ func (s *Service) startBroadcastFlow(ctx context.Context, chatID int64) {
 	s.mutateAdminInput(chatID, func(st *adminInputState) {
 		st.step = adminInputBroadcast
 		st.pendingBroadcast = ""
+		st.pendingBroadcastSegment = BroadcastSegmentAll
 	})
 	_ = s.bot.SendPlain(ctx, chatID, i18n.T("Отправьте текст рассылки следующим сообщением."))
 }
 
-func (s *Service) handleBroadcastSend(ctx context.Context, chatID int64, cb *tg.CallbackQuery) {
+func (s *Service) handleBroadcastSegment(ctx context.Context, chatID int64, cb *tg.CallbackQuery) {
+	seg, ok := normalizeBroadcastSegment(strings.TrimPrefix(cb.Data, "adm:bc_seg:"))
+	if !ok {
+		return
+	}
 	var text string
 	s.mutateAdminInput(chatID, func(st *adminInputState) {
+		st.pendingBroadcastSegment = seg
 		text = st.pendingBroadcast
+	})
+	if text == "" {
+		_ = s.bot.SendPlain(ctx, chatID, i18n.T("Нет текста для рассылки. Начните заново через меню."))
+		return
+	}
+	var msgID int64
+	if cb.Message != nil {
+		msgID = cb.Message.MessageID
+	}
+	s.sendBroadcastPreview(ctx, chatID, msgID, text, seg)
+}
+
+func (s *Service) handleBroadcastSend(ctx context.Context, chatID int64, cb *tg.CallbackQuery) {
+	var text, seg string
+	s.mutateAdminInput(chatID, func(st *adminInputState) {
+		text = st.pendingBroadcast
+		seg = st.pendingBroadcastSegment
 		st.pendingBroadcast = ""
+		st.pendingBroadcastSegment = ""
 	})
 	if cb.Message != nil {
 		_ = s.bot.EditMessageReplyMarkup(ctx, cb.Message.Chat.ID, cb.Message.MessageID, nil)
@@ -1135,10 +1163,15 @@ func (s *Service) handleBroadcastSend(ctx context.Context, chatID int64, cb *tg.
 	}
 	// The update loop is sequential; a large broadcast paced at ~20 msg/s would
 	// block the bot for the whole run, so send in the background and report.
-	err := s.startBroadcast(ctx, text, func(ctx context.Context, sent, failed int, err error) {
+	err := s.startBroadcast(ctx, seg, text, func(ctx context.Context, sent, failed int, stopped bool, err error) {
 		if err != nil {
 			s.logger.Error("broadcast: list users failed", "err", err.Error())
 			_ = s.bot.SendPlain(ctx, chatID, i18n.T("Ошибка получения списка пользователей, рассылка не выполнена."))
+			return
+		}
+		if stopped {
+			_ = s.bot.SendPlain(ctx, chatID,
+				fmt.Sprintf(i18n.T("Рассылка остановлена: отправлено %d, ошибок %d."), sent, failed))
 			return
 		}
 		_ = s.bot.SendPlain(ctx, chatID,
@@ -1148,12 +1181,33 @@ func (s *Service) handleBroadcastSend(ctx context.Context, chatID int64, cb *tg.
 		_ = s.bot.SendPlain(ctx, chatID, i18n.T("Рассылка уже выполняется. Дождитесь её завершения."))
 		return
 	}
-	_ = s.bot.SendPlain(ctx, chatID, i18n.T("Рассылка запущена…"))
+	if err != nil {
+		_ = s.bot.SendPlain(ctx, chatID, i18n.T("Некорректные параметры рассылки."))
+		return
+	}
+	stopKB := &tg.InlineKeyboardMarkup{
+		InlineKeyboard: [][]tg.InlineKeyboardButton{{
+			{Text: i18n.T("⏹ Остановить рассылку"), CallbackData: "adm:bc_stop"},
+		}},
+	}
+	_, _ = s.bot.SendPlainWithKeyboard(ctx, chatID, i18n.T("Рассылка запущена…"), stopKB)
+}
+
+func (s *Service) handleBroadcastStop(ctx context.Context, chatID int64, cb *tg.CallbackQuery) {
+	if cb.Message != nil {
+		_ = s.bot.EditMessageReplyMarkup(ctx, cb.Message.Chat.ID, cb.Message.MessageID, nil)
+	}
+	if !s.cancelBroadcast() {
+		_ = s.bot.SendPlain(ctx, chatID, i18n.T("Активной рассылки нет."))
+		return
+	}
+	_ = s.bot.SendPlain(ctx, chatID, i18n.T("Останавливаю рассылку…"))
 }
 
 func (s *Service) handleBroadcastCancel(ctx context.Context, chatID int64, cb *tg.CallbackQuery) {
 	s.mutateAdminInput(chatID, func(st *adminInputState) {
 		st.pendingBroadcast = ""
+		st.pendingBroadcastSegment = ""
 		if st.step == adminInputBroadcast {
 			st.step = adminInputNone
 		}

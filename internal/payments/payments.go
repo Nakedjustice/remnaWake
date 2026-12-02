@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ type BotSender interface {
 	SendInvoice(ctx context.Context, chatID int64, title, description, payload string, prices []tg.LabeledPrice) (int64, error)
 	CreateInvoiceLink(ctx context.Context, title, description, payload string, prices []tg.LabeledPrice) (string, error)
 	AnswerPreCheckoutQuery(ctx context.Context, queryID string, ok bool, errorMessage string) error
+	RefundStarPayment(ctx context.Context, userID int64, telegramPaymentChargeID string) error
 }
 
 // Extender is the subset of *remnawave.Client that payments needs. Panel users
@@ -226,7 +228,8 @@ type adminInputState struct {
 	// pendingBroadcast holds the broadcast text between the preview message and
 	// the admin pressing the confirm button (step is back to adminInputNone by
 	// then, so regular chat keeps working while the confirmation is pending).
-	pendingBroadcast string
+	pendingBroadcast        string
+	pendingBroadcastSegment string
 	// supportTarget is the user Telegram ID an admin is replying to while step
 	// is adminInputSupportReply (set when the admin taps the reply button on a
 	// support notification).
@@ -357,11 +360,19 @@ type Service struct {
 	mu     sync.Mutex
 	// broadcasting is set while a broadcast run is in flight; both transports
 	// start one detached and would otherwise happily start a second.
-	broadcasting bool
+	broadcasting     bool
+	broadcastCancel  context.CancelFunc
+	broadcastSegment string
+	broadcastSent    int
+	broadcastFailed  int
+	broadcastTotal   int
+	broadcastStopped bool
 	// background tracks work that outlives the request that started it, so a
 	// test (and, later, a graceful shutdown) can wait for it.
-	background sync.WaitGroup
-	invites    map[int64]*inviteState
+	background     sync.WaitGroup
+	shutdownCtx    context.Context // protected by mu; cancels detached background tasks on shutdown
+	confirmingReqs map[int64]bool  // protected by mu; prevents concurrent confirm of one request ID
+	invites        map[int64]*inviteState
 	registers  map[int64]*registerState
 	giftCodes  map[int64]*giftCodeState
 	redeems    map[int64]*redeemState
@@ -463,6 +474,7 @@ type Service struct {
 	referralEnabled     bool
 	referralInviterDays int
 	referralInviteeDays int
+	expiryDays          []int // protected by mu; days before expiry to notify
 
 	// forex fetches live FX rates for infrastructure-cost conversion; wired once
 	// at startup via SetForex. nil = auto-fetch disabled (manual rates only).
@@ -504,6 +516,8 @@ const defaultTrafficResetKey = "default_traffic_reset_strategy"
 // accidentally removed through the admin menu.
 const registrationGuardPatternsKey = "registration_guard_patterns"
 
+const expiryDaysKey = "expiry_days"
+
 // Settings-table keys for the runtime-toggleable free-trial and referral
 // settings. Absent = use the env-provided default (see InitTrial / InitReferral).
 const (
@@ -534,7 +548,9 @@ func New(st *store.Store, bot BotSender, ext Extender, creator Creator, updater 
 		logger:             logger,
 		now:                time.Now,
 		backupIntervalDays: 1,
+		expiryDays:         []int{7, 3, 1},
 		updateDelay:        time.Second,
+		confirmingReqs:     make(map[int64]bool),
 		invites:            make(map[int64]*inviteState),
 		registers:          make(map[int64]*registerState),
 		giftCodes:          make(map[int64]*giftCodeState),
@@ -571,6 +587,103 @@ func New(st *store.Store, bot BotSender, ext Extender, creator Creator, updater 
 	}
 	s.registrationGuardPatterns = s.loadRegistrationGuardPatterns(context.Background())
 	return s
+}
+
+func defaultExpiryDaysSlice() []int {
+	return []int{7, 3, 1}
+}
+
+func normalizeExpiryDays(days []int) ([]int, bool) {
+	if len(days) == 0 || len(days) > 10 {
+		return nil, false
+	}
+	seen := make(map[int]bool, len(days))
+	out := make([]int, 0, len(days))
+	for _, d := range days {
+		if d < 1 || d > 365 {
+			return nil, false
+		}
+		if seen[d] {
+			continue
+		}
+		seen[d] = true
+		out = append(out, d)
+	}
+	if len(out) == 0 {
+		return nil, false
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] > out[j] })
+	return out, true
+}
+
+func parseExpiryDaysCSV(raw string) ([]int, bool) {
+	parts := strings.Split(raw, ",")
+	days := make([]int, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return nil, false
+		}
+		days = append(days, n)
+	}
+	return normalizeExpiryDays(days)
+}
+
+func formatExpiryDaysCSV(days []int) string {
+	parts := make([]string, len(days))
+	for i, d := range days {
+		parts[i] = strconv.Itoa(d)
+	}
+	return strings.Join(parts, ",")
+}
+
+// InitExpiryDays seeds pre-expiry notification days from config defaults and
+// lets a persisted admin override win across restarts.
+func (s *Service) InitExpiryDays(defaults []int) {
+	chosen := defaultExpiryDaysSlice()
+	if norm, ok := normalizeExpiryDays(defaults); ok {
+		chosen = norm
+	}
+	if raw, found, err := s.store.GetSetting(context.Background(), expiryDaysKey); err != nil {
+		s.logger.Error("load expiry days setting failed", "err", err.Error())
+	} else if found {
+		if persisted, ok := parseExpiryDaysCSV(raw); ok {
+			chosen = persisted
+		}
+	}
+	s.mu.Lock()
+	s.expiryDays = chosen
+	s.mu.Unlock()
+}
+
+// ExpiryDays returns a snapshot of the configured pre-expiry notification days.
+func (s *Service) ExpiryDays() []int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.expiryDays) == 0 {
+		return defaultExpiryDaysSlice()
+	}
+	out := make([]int, len(s.expiryDays))
+	copy(out, s.expiryDays)
+	return out
+}
+
+func (s *Service) setExpiryDays(ctx context.Context, days []int) error {
+	norm, ok := normalizeExpiryDays(days)
+	if !ok {
+		return ErrBadInput
+	}
+	if err := s.store.UpsertSetting(ctx, expiryDaysKey, formatExpiryDaysCSV(norm)); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.expiryDays = norm
+	s.mu.Unlock()
+	return nil
 }
 
 // getDefaultTrafficReset returns the configured traffic-reset strategy for new
@@ -1150,6 +1263,85 @@ func (s *Service) clearAdminButtons(ctx context.Context, m map[int64]adminMsgEnt
 		if err := s.bot.EditMessageReplyMarkup(ctx, ref.chatID, ref.messageID, nil); err != nil {
 			s.logger.Warn(label, "chat_id", ref.chatID, "err", err.Error())
 		}
+	}
+}
+
+// beginConfirmRequest claims reqID for confirmation so two concurrent callers
+// cannot both mutate the panel for the same pending payment request.
+func (s *Service) beginConfirmRequest(reqID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.confirmingReqs == nil {
+		s.confirmingReqs = make(map[int64]bool)
+	}
+	if s.confirmingReqs[reqID] {
+		return false
+	}
+	s.confirmingReqs[reqID] = true
+	return true
+}
+
+func (s *Service) endConfirmRequest(reqID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.confirmingReqs, reqID)
+}
+
+// SetShutdownContext wires the process lifetime context used to cancel detached
+// background work (such as long-running broadcasts) during graceful shutdown.
+func (s *Service) SetShutdownContext(ctx context.Context) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.shutdownCtx = ctx
+}
+
+func (s *Service) backgroundContext() context.Context {
+	s.mu.Lock()
+	ctx := s.shutdownCtx
+	s.mu.Unlock()
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
+}
+
+// Wait blocks until detached background operations (e.g. broadcasts) finish.
+func (s *Service) Wait() {
+	s.background.Wait()
+}
+
+const (
+	staleOnlinePaymentTTL = 24 * time.Hour
+	staleP2PPaymentTTL    = 7 * 24 * time.Hour
+)
+
+// RunPendingCleanup rejects abandoned pending payment requests that have
+// exceeded their provider TTL (24h for unpaid online checkouts, 7d for P2P).
+// Charged Telegram Stars requests are preserved indefinitely for manual/auto recovery.
+func (s *Service) RunPendingCleanup(ctx context.Context) {
+	if s.dryRun {
+		s.logger.Info("pending payment cleanup skipped (dry run)")
+		return
+	}
+	now := s.now()
+	var total int64
+	for _, spec := range []struct {
+		provider string
+		ttl      time.Duration
+	}{
+		{ProviderPlatega, staleOnlinePaymentTTL},
+		{ProviderTelegramStars, staleOnlinePaymentTTL},
+		{ProviderP2P, staleP2PPaymentTTL},
+	} {
+		n, err := s.store.ExpireStalePendingPaymentRequests(ctx, spec.provider, now.Add(-spec.ttl), now)
+		if err != nil {
+			s.logger.Error("pending cleanup failed", "provider", spec.provider, "err", err.Error())
+			continue
+		}
+		total += n
+	}
+	if total > 0 {
+		s.logger.Info("pending cleanup done", "expired", total)
 	}
 }
 

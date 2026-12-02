@@ -6,6 +6,7 @@ var en = map[string]string{
 	// --- notify ---
 	"⏰ %s, ваша подписка истекает %s — через %d %s.\nДля продления оплатите подписку.":             "⏰ %s, your subscription expires on %s — in %d %s.\nPlease pay to renew it.",
 	"⛔️ %s, ваша подписка истекла %s.\nЧтобы продолжить пользоваться сервисом, продлите подписку.": "⛔️ %s, your subscription expired on %s.\nRenew it to keep using the service.",
+	"📊 %s, использовано %s трафика (%s из %s).":                                                  "📊 %s, %s of traffic used (%s of %s).",
 
 	// --- telegram (welcome / shared buttons) ---
 	"👤 Личный кабинет":    "👤 My account",
@@ -28,6 +29,7 @@ var en = map[string]string{
 	"О боте": "About the bot",
 	"Панель администратора": "Admin panel",
 	"Статистика":            "Statistics",
+	"Журнал действий":       "Audit log",
 	"Резервная копия базы данных": "Database backup",
 }
 

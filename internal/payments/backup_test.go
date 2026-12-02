@@ -48,13 +48,14 @@ func TestScheduledBackupSendsToAllAdmins(t *testing.T) {
 		t.Fatalf("captured uploads = %d, want 2", len(bot.docUploadData))
 	}
 	for i, data := range bot.docUploadData {
-		if !bytes.HasPrefix(data, sqliteMagic) {
-			t.Fatalf("upload %d is not a SQLite file", i)
+		entryName, entryData := backupZIPEntry(t, data)
+		if filepath.Ext(entryName) != ".db" || !bytes.HasPrefix(entryData, sqliteMagic) {
+			t.Fatalf("upload %d ZIP entry %q is not a SQLite database", i, entryName)
 		}
 	}
 	for i, name := range bot.docUploadNames {
-		if filepath.Ext(name) != ".db" {
-			t.Fatalf("upload %d filename = %q, want .db extension", i, name)
+		if filepath.Ext(name) != ".zip" {
+			t.Fatalf("upload %d filename = %q, want .zip extension", i, name)
 		}
 	}
 	if _, found, err := st.GetSetting(ctx, "db_backup_last_at"); err != nil || !found {

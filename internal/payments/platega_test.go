@@ -212,3 +212,69 @@ func TestPlategaCheckButtonConfirms(t *testing.T) {
 		t.Fatalf("extend calls = %d, want 1", ext.calls)
 	}
 }
+
+func TestRunPendingPaymentReconcileFinalizesRecentPlategaAndSkipsOld(t *testing.T) {
+	svc, bot, ext, st := newTestService(t)
+	ctx := context.Background()
+	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+
+	gw := &fakePlatega{
+		statuses: map[string]string{
+			"tx-fresh": "CONFIRMED",
+			"tx-old":   "CONFIRMED",
+			"tx-stale": "CONFIRMED",
+		},
+	}
+	svc.SetPlatega(gw, 2, "RUB", "https://t.me")
+
+	freshID, err := st.CreatePaymentRequest(ctx, store.PaymentRequest{
+		RemnawaveID: 7, Username: "bob", TelegramID: 555,
+		Months: 1, Price: 150, ExpireAt: now.AddDate(0, 1, 0),
+		Provider: ProviderPlatega, ProviderTxnID: "tx-fresh",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Make an older request (>24h) by backdating its created_at via direct SQL or checking svc.now relative to time.Now().
+	oldID, err := st.CreatePaymentRequest(ctx, store.PaymentRequest{
+		RemnawaveID: 8, Username: "carol", TelegramID: 556,
+		Months: 1, Price: 150, ExpireAt: now.AddDate(0, 1, 0),
+		Provider: ProviderPlatega, ProviderTxnID: "tx-old",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// CreatePaymentRequest stamps created_at with time.Now(); advance svc.now > 24h past real time so oldID is stale,
+	// or actually move svc.now forward only for old? Let's just use svc.now = time.Now().Add(2*time.Hour) for fresh vs stale:
+	// Wait: simpler — set svc.now to time.Now().Add(25 * time.Hour) for testing old? Then both would be old!
+	// Instead, set freshID created_at inside the window by keeping svc.now = time.Now().Add(time.Minute),
+	// and check that freshID reconciles; let's test age cutoff cleanly in a sub-step with svc.now = time.Now().Add(25 * time.Hour).
+	svc.now = func() time.Time { return time.Now().Add(time.Minute) }
+	svc.RunPendingPaymentReconcile(ctx)
+
+	gotFresh, _ := st.GetPaymentRequest(ctx, freshID)
+	gotOld, _ := st.GetPaymentRequest(ctx, oldID)
+	if gotFresh.Status != "confirmed" || gotOld.Status != "confirmed" {
+		t.Fatalf("expected both recent confirmed: fresh=%s old=%s", gotFresh.Status, gotOld.Status)
+	}
+	if ext.calls != 2 || len(bot.sent) != 2 {
+		t.Fatalf("calls=%d sent=%d, want 2/2", ext.calls, len(bot.sent))
+	}
+
+	// A pending request older than plategaReconcileMaxAge is skipped by the reconciler.
+	staleID, err := st.CreatePaymentRequest(ctx, store.PaymentRequest{
+		RemnawaveID: 9, Username: "dave", TelegramID: 557,
+		Months: 1, Price: 150, ExpireAt: now.AddDate(0, 1, 0),
+		Provider: ProviderPlatega, ProviderTxnID: "tx-stale",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.now = func() time.Time { return time.Now().Add(plategaReconcileMaxAge + time.Hour) }
+	svc.RunPendingPaymentReconcile(ctx)
+	gotStale, _ := st.GetPaymentRequest(ctx, staleID)
+	if gotStale.Status != "pending" {
+		t.Fatalf("stale request status = %q, want pending (skipped after max age)", gotStale.Status)
+	}
+}

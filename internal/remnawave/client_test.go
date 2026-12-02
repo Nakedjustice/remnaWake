@@ -746,3 +746,101 @@ func TestPanelClientKeepsConnectionsWarm(t *testing.T) {
 			tr.MaxIdleConnsPerHost, http.DefaultMaxIdleConnsPerHost)
 	}
 }
+
+func TestGetRetriesTransientErrorsAndSucceeds(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		switch calls {
+		case 1:
+			w.WriteHeader(http.StatusBadGateway)
+		case 2:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"response":{"users":[],"total":0}}`))
+		}
+	}))
+	defer server.Close()
+
+	c, err := NewClient(server.URL, "tok", time.Second)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	c.retryDelay = func(int) time.Duration { return time.Millisecond }
+
+	users, err := c.GetUsers(context.Background())
+	if err != nil {
+		t.Fatalf("GetUsers: %v", err)
+	}
+	if len(users) != 0 || calls != 3 {
+		t.Fatalf("users=%d calls=%d, want 0 users after 3 attempts", len(users), calls)
+	}
+}
+
+func TestGetDoesNotRetryUnauthorizedOrNotFound(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound} {
+		var calls int
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.WriteHeader(status)
+		}))
+		c, _ := NewClient(server.URL, "tok", time.Second)
+		c.retryDelay = func(int) time.Duration { return time.Millisecond }
+
+		u, err := c.GetUserByUsername(context.Background(), "alice")
+		server.Close()
+		if status == http.StatusNotFound {
+			if u != nil || err != nil {
+				t.Fatalf("status 404 got u=%+v err=%v, want nil, nil", u, err)
+			}
+		} else if err == nil {
+			t.Fatalf("status %d expected error", status)
+		}
+		if calls != 1 {
+			t.Fatalf("status %d calls=%d, want 1", status, calls)
+		}
+	}
+}
+
+func TestPatchDoesNotRetryOn503(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	c, _ := NewClient(server.URL, "tok", time.Second)
+	c.retryDelay = func(int) time.Duration { return time.Millisecond }
+
+	err := c.ExtendSubscription(context.Background(), 42, time.Now().Add(time.Hour))
+	if err == nil {
+		t.Fatal("expected 503 error on PATCH")
+	}
+	if calls != 1 {
+		t.Fatalf("PATCH calls=%d, want 1", calls)
+	}
+}
+
+func TestGetRetryStopsOnContextCancel(t *testing.T) {
+	var calls int
+	ctx, cancel := context.WithCancel(context.Background())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		cancel()
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer server.Close()
+
+	c, _ := NewClient(server.URL, "tok", time.Second)
+	c.retryDelay = func(int) time.Duration { return 50 * time.Millisecond }
+
+	_, err := c.GetUsers(ctx)
+	if !errors.Is(err, context.Canceled) && err == nil {
+		t.Fatalf("expected cancellation error, got %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("calls=%d, want 1 when ctx cancelled", calls)
+	}
+}

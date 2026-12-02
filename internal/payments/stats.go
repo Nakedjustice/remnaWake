@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -42,6 +43,35 @@ type WebAdminStats struct {
 	InfraMonthlyCost      float64 `json:"infra_monthly_cost"`
 	InfraMonthlyCostLabel string  `json:"infra_monthly_cost_label"`
 	InfraUnconverted      int     `json:"infra_unconverted"`
+	NetProfit             int     `json:"net_profit"`
+	NetProfitLabel        string  `json:"net_profit_label"`
+}
+
+func (s *Service) infraMonthlySummary(ctx context.Context) (serverCount int, monthly float64, unconverted int, err error) {
+	base := s.baseCurrencyISO(ctx)
+	servers, err := s.store.ListInfraServers(ctx)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("list infra servers: %w", err)
+	}
+	for i := range servers {
+		if m, ok := s.serverMonthlyBase(ctx, base, &servers[i]); ok {
+			monthly += m
+		} else {
+			unconverted++
+		}
+	}
+	return len(servers), monthly, unconverted, nil
+}
+
+func (s *Service) profitLabel(amount int) string {
+	switch {
+	case amount > 0:
+		return "+" + s.priceLabel(amount)
+	case amount < 0:
+		return "-" + s.priceLabel(-amount)
+	default:
+		return s.priceLabel(0)
+	}
 }
 
 // userClass labels a panel user for the admin dashboard tiles and their
@@ -118,22 +148,16 @@ func (s *Service) adminStatsData(ctx context.Context) (*WebAdminStats, error) {
 	out.GiftsActivated = st.GiftsByStatus["redeemed"]
 	out.InvitesPending = st.InvitesPending
 
-	base := s.baseCurrencyISO(ctx)
-	servers, err := s.store.ListInfraServers(ctx)
+	serverCount, monthly, unconverted, err := s.infraMonthlySummary(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list infra servers: %w", err)
+		return nil, err
 	}
-	out.InfraServers = len(servers)
-	var monthly float64
-	for i := range servers {
-		if m, ok := s.serverMonthlyBase(ctx, base, &servers[i]); ok {
-			monthly += m
-		} else {
-			out.InfraUnconverted++
-		}
-	}
+	out.InfraServers = serverCount
+	out.InfraUnconverted = unconverted
 	out.InfraMonthlyCost = monthly
 	out.InfraMonthlyCostLabel = s.baseMonthlyLabel(monthly)
+	out.NetProfit = out.TotalRevenue - int(math.Round(monthly))
+	out.NetProfitLabel = s.profitLabel(out.NetProfit)
 	return out, nil
 }
 
@@ -178,6 +202,7 @@ func (s *Service) sendAdminStats(ctx context.Context, chatID int64) {
 	if st.InfraUnconverted > 0 {
 		b.WriteString(fmt.Sprintf(i18n.T("\n• без курса: %d"), st.InfraUnconverted))
 	}
+	b.WriteString(fmt.Sprintf(i18n.T("\n\nПрибыль за 30 дней (доход − расход): %s"), st.NetProfitLabel))
 
 	kb := &tg.InlineKeyboardMarkup{
 		InlineKeyboard: [][]tg.InlineKeyboardButton{

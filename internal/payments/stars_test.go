@@ -2,6 +2,9 @@ package payments
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -308,5 +311,170 @@ func TestCreateRenewRequestChoosesProvider(t *testing.T) {
 	}
 	if res == nil || res.Status != "choose_provider" || len(res.Providers) != 2 {
 		t.Fatalf("unexpected result: %+v", res)
+	}
+}
+
+func TestSuccessfulPaymentAlertsAdminsAndReconcilesAfterPanelOutage(t *testing.T) {
+	svc, bot, ext, st := newTestService(t)
+	ctx := context.Background()
+	svc.SetTelegramStars(50)
+
+	u := &store.NotifiedUser{RemnawaveID: 7, Username: "bob", TelegramID: 555,
+		ExpireAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)}
+	reqID, err := svc.startStarsPayment(ctx, u, 1, 100, store.PlanStandard)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+
+	// Simulate Remnawave panel outage right after Telegram charged Stars.
+	ext.err = errors.New("panel timeout")
+	m := &tg.Message{Chat: tg.Chat{ID: 555}, SuccessfulPayment: &tg.SuccessfulPayment{
+		Currency: "XTR", TotalAmount: 2, InvoicePayload: starsPayload(reqID),
+		TelegramPaymentChargeID: "charge-outage-1"}}
+	if !svc.HandleSuccessfulPayment(ctx, m) {
+		t.Fatal("successful payment should be handled")
+	}
+
+	got, _ := st.GetPaymentRequest(ctx, reqID)
+	if got.Status != "pending" || got.ProviderTxnID != "charge-outage-1" {
+		t.Fatalf("request after panel failure = %+v, want pending with charge-outage-1", got)
+	}
+
+	var userWarned, adminAlerted, refundButton bool
+	for _, msg := range bot.sent {
+		if msg.ChatID == 555 && strings.Contains(msg.Text, "Администратор уже уведомлён") {
+			userWarned = true
+		}
+		if msg.ChatID == adminTG && strings.Contains(msg.Text, "charge-outage-1") && msg.Keyboard != nil {
+			for _, row := range msg.Keyboard.InlineKeyboard {
+				for _, btn := range row {
+					if btn.CallbackData == "ok:1" {
+						adminAlerted = true
+					}
+					if btn.CallbackData == "stars_refund:1" {
+						refundButton = true
+					}
+				}
+			}
+		}
+	}
+	if !userWarned {
+		t.Fatalf("user was not notified of temporary panel delay: %+v", bot.sent)
+	}
+	if !adminAlerted || !refundButton {
+		t.Fatalf("admin alert missing retry/refund buttons (retry=%v refund=%v): %+v", adminAlerted, refundButton, bot.sent)
+	}
+
+	// Panel recovers: background reconciliation finalizes the paid Stars request.
+	ext.err = nil
+	ext.calls = 0
+	bot.sent = nil
+	svc.RunPendingPaymentReconcile(ctx)
+
+	got, _ = st.GetPaymentRequest(ctx, reqID)
+	if got.Status != "confirmed" {
+		t.Fatalf("status after reconcile = %q, want confirmed", got.Status)
+	}
+	if ext.calls != 1 {
+		t.Fatalf("extend calls = %d, want 1", ext.calls)
+	}
+	var userConfirmed bool
+	for _, msg := range bot.sent {
+		if msg.ChatID == 555 && strings.Contains(msg.Text, "✅ Оплата получена") {
+			userConfirmed = true
+		}
+	}
+	if !userConfirmed {
+		t.Fatalf("user did not receive confirmation after reconcile: %+v", bot.sent)
+	}
+}
+
+func TestHandleStarsRefundRefundsAndRejectsRequest(t *testing.T) {
+	svc, bot, _, st := newTestService(t)
+	ctx := context.Background()
+	svc.SetTelegramStars(50)
+
+	u := &store.NotifiedUser{RemnawaveID: 7, Username: "bob", TelegramID: 555,
+		ExpireAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)}
+	reqID, err := svc.startStarsPayment(ctx, u, 1, 100, store.PlanStandard)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := st.SetPaymentRequestProviderTxn(ctx, reqID, "charge-ref-1"); err != nil {
+		t.Fatalf("set charge id: %v", err)
+	}
+
+	cb := &tg.CallbackQuery{
+		ID:      "cb-ref-1",
+		From:    tg.User{ID: adminTG},
+		Message: &tg.Message{MessageID: 10, Chat: tg.Chat{ID: adminTG}},
+		Data:    fmt.Sprintf("stars_refund:%d", reqID),
+	}
+	if !svc.HandleCallback(ctx, cb) {
+		t.Fatal("stars_refund callback should be handled")
+	}
+
+	if len(bot.refunds) != 1 || bot.refunds[0].UserID != 555 || bot.refunds[0].ChargeID != "charge-ref-1" {
+		t.Fatalf("refunds = %+v, want 1 refund for user 555", bot.refunds)
+	}
+	got, _ := st.GetPaymentRequest(ctx, reqID)
+	if got.Status != "rejected" {
+		t.Fatalf("request status = %q, want rejected", got.Status)
+	}
+	var userNotified bool
+	for _, msg := range bot.sent {
+		if msg.ChatID == 555 && strings.Contains(msg.Text, "возвращена") {
+			userNotified = true
+		}
+	}
+	if !userNotified {
+		t.Fatalf("user was not notified of refund: %+v", bot.sent)
+	}
+	auditEntries, err := st.ListAdminAudit(ctx, 10)
+	if err != nil || len(auditEntries) == 0 || auditEntries[0].Op != "stars.refund" {
+		t.Fatalf("audit entries = %+v err=%v, want stars.refund", auditEntries, err)
+	}
+}
+
+func TestHandleStarsRefundGuards(t *testing.T) {
+	svc, bot, _, st := newTestService(t)
+	ctx := context.Background()
+
+	// Non-Stars P2P request.
+	p2pID, _ := st.CreatePaymentRequest(ctx, store.PaymentRequest{
+		RemnawaveID: 7, Username: "bob", TelegramID: 555,
+		Months: 1, Price: 100, ExpireAt: time.Now(), Status: "pending", Provider: ProviderP2P,
+	})
+	// Paid Stars request with failing RefundStarPayment call.
+	starsID, _ := st.CreatePaymentRequest(ctx, store.PaymentRequest{
+		RemnawaveID: 7, Username: "bob", TelegramID: 555,
+		Months: 1, Price: 100, ExpireAt: time.Now(), Status: "pending", Provider: ProviderTelegramStars, ProviderTxnID: "ch-fail",
+	})
+
+	// Non-admin rejected.
+	svc.HandleCallback(ctx, &tg.CallbackQuery{
+		ID: "c1", From: tg.User{ID: 555}, Data: fmt.Sprintf("stars_refund:%d", starsID),
+	})
+	if len(bot.refunds) != 0 {
+		t.Fatalf("non-admin should not trigger refund: %+v", bot.refunds)
+	}
+
+	// Non-Stars request rejected.
+	svc.HandleCallback(ctx, &tg.CallbackQuery{
+		ID: "c2", From: tg.User{ID: adminTG}, Data: fmt.Sprintf("stars_refund:%d", p2pID),
+	})
+	gotP2P, _ := st.GetPaymentRequest(ctx, p2pID)
+	if gotP2P.Status != "pending" {
+		t.Fatalf("non-stars request should stay pending, got %q", gotP2P.Status)
+	}
+
+	// Bot refund failure keeps request pending so admin/reconciler can recover.
+	bot.refundErr = errors.New("telegram timeout")
+	svc.HandleCallback(ctx, &tg.CallbackQuery{
+		ID: "c3", From: tg.User{ID: adminTG}, Data: fmt.Sprintf("stars_refund:%d", starsID),
+	})
+	gotStars, _ := st.GetPaymentRequest(ctx, starsID)
+	if gotStars.Status != "pending" {
+		t.Fatalf("failed refund must leave request pending, got %q", gotStars.Status)
 	}
 }

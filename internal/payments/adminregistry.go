@@ -55,7 +55,13 @@ func (s *Service) RunAdminOp(ctx context.Context, actorID int64, name string, in
 	if !ok {
 		return nil, fmt.Errorf("unknown admin op %q: %w", name, ErrBadInput)
 	}
-	return entry.run(ctx, s, actorID, in)
+	out, err := entry.run(ctx, s, actorID, in)
+	if err == nil && isAuditedAdminOp(name) {
+		if aerr := s.store.RecordAdminAudit(ctx, actorID, name, auditSummary(in), s.now()); aerr != nil {
+			s.logger.Error("audit: record failed", "op", name, "actor_id", actorID, "err", aerr.Error())
+		}
+	}
+	return out, err
 }
 
 // --- op payloads ---
@@ -167,6 +173,11 @@ type AdminBackupScheduleInput struct {
 	IntervalDays int  `json:"interval_days"`
 }
 
+// AdminExpiryDaysInput configures pre-expiry reminder days.
+type AdminExpiryDaysInput struct {
+	Days []int `json:"days"`
+}
+
 // AdminIntervalInput carries one duration string (update check interval).
 type AdminIntervalInput struct {
 	Interval string `json:"interval"`
@@ -197,9 +208,10 @@ type AdminAnalyticsInput struct {
 	Days int `json:"-"` // query param, not a JSON body field
 }
 
-// AdminBroadcastInput starts a broadcast to all linked users.
+// AdminBroadcastInput starts a broadcast to linked users in the chosen segment.
 type AdminBroadcastInput struct {
 	Message string `json:"message"`
+	Segment string `json:"segment,omitempty"`
 }
 
 // AdminFxRateInput stores a manual FX rate for one currency.
@@ -288,6 +300,9 @@ var adminOps = map[string]adminOpEntry{
 	"support.ticket.thread": reg(func(ctx context.Context, s *Service, _ int64, in *AdminTicketInput) (any, error) {
 		return s.supportTicketThreadAdmin(ctx, in.TicketID)
 	}),
+	"audit.list": regNoIn(func(ctx context.Context, s *Service, _ int64) (any, error) {
+		return s.adminAuditList(ctx, webAdminAuditLimit)
+	}),
 
 	// Settings and configuration.
 	"backup.send": regNoIn(func(ctx context.Context, s *Service, actorID int64) (any, error) {
@@ -295,6 +310,9 @@ var adminOps = map[string]adminOpEntry{
 	}),
 	"backup.schedule.set": reg(func(ctx context.Context, s *Service, _ int64, in *AdminBackupScheduleInput) (any, error) {
 		return nil, s.adminSetBackupSchedule(ctx, in.Enabled, in.IntervalDays)
+	}),
+	"expiry_days.set": reg(func(ctx context.Context, s *Service, _ int64, in *AdminExpiryDaysInput) (any, error) {
+		return nil, s.setExpiryDays(ctx, in.Days)
 	}),
 	"updates.interval.set": reg(func(ctx context.Context, s *Service, _ int64, in *AdminIntervalInput) (any, error) {
 		return nil, s.adminSetUpdateInterval(ctx, in.Interval)
@@ -357,7 +375,13 @@ var adminOps = map[string]adminOpEntry{
 		return nil, s.adminUpdateUser(ctx, *in)
 	}),
 	"broadcast.start": reg(func(ctx context.Context, s *Service, actorID int64, in *AdminBroadcastInput) (any, error) {
-		return s.adminBroadcast(ctx, actorID, in.Message)
+		return s.adminBroadcast(ctx, actorID, in.Message, in.Segment)
+	}),
+	"broadcast.status": regNoIn(func(ctx context.Context, s *Service, _ int64) (any, error) {
+		return s.adminBroadcastStatus(ctx)
+	}),
+	"broadcast.cancel": regNoIn(func(ctx context.Context, s *Service, _ int64) (any, error) {
+		return s.adminBroadcastCancel()
 	}),
 
 	// Request lifecycle (confirm / reject / delete) and gift revoke.

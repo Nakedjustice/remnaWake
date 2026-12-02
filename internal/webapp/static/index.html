@@ -953,10 +953,25 @@ const EN = {
   'Откроется страница оплаты. После оплаты подписка продлится автоматически.': 'A payment page will open. Your subscription will be renewed automatically after payment.',
   '📢 Рассылка': '📢 Broadcast',
   'Сообщение получат все пользователи с привязанным Telegram.': 'The message will be delivered to all users with a linked Telegram.',
+  'Выберите аудиторию и отправьте сообщение пользователям с привязанным Telegram.': 'Choose an audience and send a message to users with linked Telegram.',
+  'Аудитория': 'Audience',
+  'Все': 'All',
+  'Все ({n})': 'All ({n})',
+  'Активные ({n})': 'Active ({n})',
+  'Истекают ≤ 7 дн.': 'Expiring ≤ 7 d.',
+  'Истекают ≤ 7 дн. ({n})': 'Expiring ≤ 7 d. ({n})',
+  'Истёкшие': 'Expired',
+  'Истёкшие ({n})': 'Expired ({n})',
   'Текст сообщения': 'Message text',
   '📢 Отправить всем': '📢 Send to all',
+  '📢 Отправить': '📢 Send',
   'Текст рассылки не может быть пустым.': 'Broadcast text cannot be empty.',
   'Отправить сообщение всем пользователям?': 'Send the message to all users?',
+  'Отправить сообщение выбранной аудитории?': 'Send this message to the selected audience?',
+  'Сейчас идёт рассылка: отправлено {sent} из {total} (ошибок {failed}).': 'Broadcast in progress: sent {sent} of {total} (failed {failed}).',
+  '⏹ Остановить рассылку': '⏹ Stop broadcast',
+  'Остановка…': 'Stopping…',
+  'Рассылка останавливается…': 'Stopping broadcast…',
   '🎁 Активные подарочные коды': '🎁 Active gift codes',
   'Активных подарочных кодов нет.': 'No active gift codes.',
   'от {buyer} ({date})': 'from {buyer} ({date})',
@@ -1059,6 +1074,16 @@ const EN = {
   'Тарифы и реквизиты': 'Tariffs and payment details',
   'Управление': 'Management',
   'Статистика': 'Statistics',
+  'Журнал действий': 'Audit log',
+  'Последние действия администраторов.': 'Recent administrator actions.',
+  'Записей пока нет.': 'No entries yet.',
+  'Расходы': 'Expenses',
+  'Прибыль': 'Net profit',
+  '⏰ Напоминания об истечении': '⏰ Expiry reminders',
+  'За сколько дней до окончания подписки отправлять уведомления (через запятую, от 1 до 365).': 'Days before subscription expiry to send reminders (comma-separated, 1 to 365).',
+  'Дни (напр. 7, 3, 1)': 'Days (e.g. 7, 3, 1)',
+  '💾 Сохранить дни': '💾 Save days',
+  'Укажите от 1 до 10 целых чисел от 1 до 365.': 'Enter 1 to 10 integers between 1 and 365.',
   'Настройки': 'Settings',
   'Резервная копия': 'Backup',
   'Создаю архив…': 'Creating archive…',
@@ -1265,6 +1290,80 @@ const EN = {
   '❌ Отвязать': '❌ Unlink',
   'Отвязываем…': 'Unlinking…',
   'Отвязать устройство «{name}»? Слот освободится сразу, а устройству придётся подключиться заново.': 'Unlink “{name}”? The slot is freed right away, and that device will have to connect anew.',
+  // API error codes
+  'Профиль не привязан к этому аккаунту.': 'Profile is not linked to this account.',
+  'Тариф не найден.': 'Tariff not found.',
+  'Вариант докупки трафика не найден.': 'Traffic extension option not found.',
+  'Дополнительный пакет трафика уже активен.': 'Traffic extension is already active.',
+  'Докупка трафика недоступна для этого профиля.': 'Traffic extension is unavailable for this profile.',
+  'План не найден.': 'Plan not found.',
+  'Некорректное имя профиля.': 'Invalid profile username.',
+  'Некорректные данные.': 'Invalid input.',
+  'Этот профиль привязан к другому аккаунту.': 'Profile is linked to another account.',
+  'Заявка на оплату не найдена.': 'Payment request not found.',
+  'Обращение не найдено.': 'Support ticket not found.',
+  'Обращение уже закрыто.': 'Support ticket is closed.',
+  'Устройство не найдено.': 'Device not found.',
+  'Управление устройствами временно недоступно.': 'Device management is unavailable.',
+  'Подарочный код уже использован.': 'Gift code already used.',
+  'Время ожидания чека истекло.': 'Receipt session expired.',
+  'Файл чека слишком большой.': 'Receipt file is too large.',
+  'Эта функция временно отключена.': 'This feature is temporarily disabled.',
+  'Имя профиля уже занято.': 'Username is already taken.',
+  'Пробный период недоступен.': 'Free trial is not available.',
+  'Заявка на пробный период уже рассматривается.': 'Trial request is already pending.',
+  'Ошибка обращения к панели, попробуйте позже.': 'Panel request failed, try again later.',
+  'Ошибка создания пользователя в панели, попробуйте позже.': 'Failed to create user in the panel, try again later.',
+  'Внешний сервис временно недоступен, попробуйте позже.': 'Upstream service is unavailable, try again later.',
+  'Внутренняя ошибка, попробуйте позже.': 'Internal error, try again later.',
+  'Доступ запрещён.': 'Access denied.',
+  'Не найдено.': 'Not found.',
+  'Заявка уже обработана.': 'Already resolved.',
+  'Рассылка уже выполняется.': 'Broadcast is already in progress.',
+  'Паттерн уже добавлен.': 'Pattern already exists.',
+  'Резервная копия недоступна в режиме dry-run.': 'Backup is unavailable in dry-run mode.',
+  'Резервная копия больше 50 МБ.': 'Backup exceeds 50 MB.',
+  'Не удалось создать резервную копию.': 'Failed to create backup.',
+  'Не удалось отправить резервную копию.': 'Failed to deliver backup.',
+  'Слишком много запросов. Подождите минуту и попробуйте снова.': 'Too many requests. Please wait a minute and try again.',
+};
+
+const API_ERROR_TEXT = {
+  rate_limited: 'Слишком много запросов. Подождите минуту и попробуйте снова.',
+  profile_not_linked: 'Профиль не привязан к этому аккаунту.',
+  tariff_not_found: 'Тариф не найден.',
+  traffic_extension_not_found: 'Вариант докупки трафика не найден.',
+  traffic_extension_active: 'Дополнительный пакет трафика уже активен.',
+  traffic_extension_unavailable: 'Докупка трафика недоступна для этого профиля.',
+  plan_not_found: 'План не найден.',
+  invalid_username: 'Некорректное имя профиля.',
+  invalid_input: 'Некорректные данные.',
+  profile_linked_elsewhere: 'Этот профиль привязан к другому аккаунту.',
+  payment_request_not_found: 'Заявка на оплату не найдена.',
+  ticket_not_found: 'Обращение не найдено.',
+  ticket_closed: 'Обращение уже закрыто.',
+  device_not_found: 'Устройство не найдено.',
+  devices_unavailable: 'Управление устройствами временно недоступно.',
+  gift_used: 'Подарочный код уже использован.',
+  receipt_session_expired: 'Время ожидания чека истекло.',
+  receipt_too_large: 'Файл чека слишком большой.',
+  payments_disabled: 'Эта функция временно отключена.',
+  username_taken: 'Имя профиля уже занято.',
+  trial_unavailable: 'Пробный период недоступен.',
+  trial_request_pending: 'Заявка на пробный период уже рассматривается.',
+  panel_unavailable: 'Ошибка обращения к панели, попробуйте позже.',
+  panel_create_failed: 'Ошибка создания пользователя в панели, попробуйте позже.',
+  upstream_unavailable: 'Внешний сервис временно недоступен, попробуйте позже.',
+  internal_error: 'Внутренняя ошибка, попробуйте позже.',
+  forbidden: 'Доступ запрещён.',
+  not_found: 'Не найдено.',
+  already_resolved: 'Заявка уже обработана.',
+  broadcast_in_progress: 'Рассылка уже выполняется.',
+  guard_pattern_exists: 'Паттерн уже добавлен.',
+  backup_dry_run: 'Резервная копия недоступна в режиме dry-run.',
+  backup_too_large: 'Резервная копия больше 50 МБ.',
+  backup_create_failed: 'Не удалось создать резервную копию.',
+  backup_delivery_failed: 'Не удалось отправить резервную копию.',
 };
 
 function resolveLang(serverLang) {
@@ -1432,7 +1531,8 @@ async function api(path, opts = {}) {
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const error = new Error(body.error || t('Ошибка {n}', { n: res.status }));
+    const localized = body.code && API_ERROR_TEXT[body.code] ? t(API_ERROR_TEXT[body.code]) : '';
+    const error = new Error(localized || body.error || t('Ошибка {n}', { n: res.status }));
     error.code = body.code || '';
     error.status = res.status;
     throw error;
@@ -3499,24 +3599,62 @@ function providerAdminLabel(id) {
   }
 }
 
-function renderAdminBroadcast() {
+function renderAdminBroadcast(status) {
   const card = el('div', 'admin-card');
   card.appendChild(el('h2', null, t('📢 Рассылка')));
-  card.appendChild(el('div', 'hint', t('Сообщение получат все пользователи с привязанным Telegram.')));
+  card.appendChild(el('div', 'hint', t('Выберите аудиторию и отправьте сообщение пользователям с привязанным Telegram.')));
+
+  const counts = (status && status.counts) || null;
+  const field = el('div', 'admin-field');
+  field.appendChild(el('label', null, t('Аудитория')));
+  const segSelect = el('select');
+  [
+    { value: 'all', label: counts ? t('Все ({n})', { n: counts.all || 0 }) : t('Все') },
+    { value: 'active', label: counts ? t('Активные ({n})', { n: counts.active || 0 }) : t('Активные') },
+    { value: 'expiring', label: counts ? t('Истекают ≤ 7 дн. ({n})', { n: counts.expiring || 0 }) : t('Истекают ≤ 7 дн.') },
+    { value: 'expired', label: counts ? t('Истёкшие ({n})', { n: counts.expired || 0 }) : t('Истёкшие') },
+  ].forEach(o => {
+    const opt = el('option', null, o.label);
+    opt.value = o.value;
+    segSelect.appendChild(opt);
+  });
+  field.appendChild(segSelect);
+  card.appendChild(field);
+
   const text = Object.assign(el('textarea'), { placeholder: t('Текст сообщения') });
   card.appendChild(text);
-  const send = el('button', null, t('📢 Отправить всем'));
+
+  if (status && status.running) {
+    card.appendChild(el('div', 'hint', t('Сейчас идёт рассылка: отправлено {sent} из {total} (ошибок {failed}).', {
+      sent: status.sent || 0,
+      total: status.total || 0,
+      failed: status.failed || 0,
+    })));
+    const stopBtn = el('button', 'secondary', t('⏹ Остановить рассылку'));
+    stopBtn.onclick = async () => {
+      try {
+        await withButtonLoading(stopBtn, t('Остановка…'), () =>
+          api('/api/admin/broadcast/cancel', { method: 'POST', body: '{}' }));
+        tg.showAlert(t('Рассылка останавливается…'));
+        showAdminBroadcast();
+      } catch (e) { tg.showAlert(e.message); }
+    };
+    card.appendChild(stopBtn);
+  }
+
+  const send = el('button', null, t('📢 Отправить'));
   send.onclick = async () => {
     if (!text.value.trim()) { tg.showAlert(t('Текст рассылки не может быть пустым.')); return; }
-    if (!(await confirmDialog(t('Отправить сообщение всем пользователям?')))) return;
+    if (!(await confirmDialog(t('Отправить сообщение выбранной аудитории?')))) return;
     try {
-      const res = await withButtonLoading(send, t('Отправка…'), () =>
+      await withButtonLoading(send, t('Отправка…'), () =>
         api('/api/admin/broadcast', {
           method: 'POST',
-          body: JSON.stringify({ message: text.value }),
+          body: JSON.stringify({ message: text.value, segment: segSelect.value }),
         }));
       text.value = '';
       tg.showAlert(t('Рассылка запущена. Отчёт придёт в чат с ботом, когда она завершится.'));
+      showAdminBroadcast();
     } catch (e) { tg.showAlert(e.message); }
   };
   card.appendChild(send);
@@ -3941,6 +4079,36 @@ function renderAdminReferral(data) {
   return card;
 }
 
+function renderAdminExpiryDays(data) {
+  const card = el('div', 'admin-card');
+  card.appendChild(el('h2', null, t('⏰ Напоминания об истечении')));
+  card.appendChild(el('div', 'hint', t('За сколько дней до окончания подписки отправлять уведомления (через запятую, от 1 до 365).')));
+  const days = (Array.isArray(data.expiry_days) && data.expiry_days.length) ? data.expiry_days : [7, 3, 1];
+  const inp = Object.assign(el('input'), { type: 'text', value: days.join(', '), placeholder: '7, 3, 1' });
+  const row = el('div', 'row input-row');
+  row.appendChild(el('span', 'k', t('Дни (напр. 7, 3, 1)')));
+  row.appendChild(inp);
+  card.appendChild(row);
+  const save = el('button', null, t('💾 Сохранить дни'));
+  save.onclick = () => {
+    const raw = inp.value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+    const parsed = [];
+    for (const tok of raw) {
+      if (!/^\d+$/.test(tok)) { tg.showAlert(t('Укажите от 1 до 10 целых чисел от 1 до 365.')); return; }
+      const n = parseInt(tok, 10);
+      if (n < 1 || n > 365) { tg.showAlert(t('Укажите от 1 до 10 целых чисел от 1 до 365.')); return; }
+      parsed.push(n);
+    }
+    if (!parsed.length || parsed.length > 10) {
+      tg.showAlert(t('Укажите от 1 до 10 целых чисел от 1 до 365.'));
+      return;
+    }
+    adminAction('/api/admin/expiry-days', { days: parsed });
+  };
+  card.appendChild(save);
+  return card;
+}
+
 // renderAdminRegistrationGuard exposes the same custom-pattern controls and
 // unblock queue as the bot admin menu. User-provided names and usernames are
 // always passed to el(), which writes textContent rather than HTML.
@@ -4328,6 +4496,7 @@ const ADMIN_ICONS = {
   chat: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
   archive: ['M21 8v13H3V8', 'M1 3h22v5H1z', 'M10 12h4'],
   activity: ['M22 12h-4l-3 9L9 3l-3 9H2'],
+  list: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'],
 };
 
 function adminNavSection(title, items) {
@@ -4669,6 +4838,7 @@ function renderAdminHome() {
   ]));
   const manageItems = [
     { icon: ADMIN_ICONS.barChart, label: t('Статистика'), action: showAdminStats },
+    { icon: ADMIN_ICONS.list, label: t('Журнал действий'), action: showAdminAudit },
     { icon: ADMIN_ICONS.server, label: t('Инфраструктура'), action: showAdminServers },
     { icon: ADMIN_ICONS.sliders, label: t('Настройки'), action: showAdminSettings },
     { icon: ADMIN_ICONS.archive, label: t('Резервная копия'), action: event => sendAdminBackup(event.currentTarget) },
@@ -5527,6 +5697,8 @@ async function showAdminStats() {
   appEl.appendChild(range);
   appEl.appendChild(paymentStatsCard(t('Платежи и выручка'), [
     [t('Выручка'), analytics.total_revenue_label],
+    [t('Расходы'), analytics.expenses_label],
+    [t('Прибыль'), analytics.net_profit_label],
     [t('в т.ч. подписки'), analytics.revenue_label],
     [t('в т.ч. подарки'), analytics.gift_revenue_label],
     [t('в т.ч. приглашения'), analytics.invite_revenue_label],
@@ -5568,6 +5740,40 @@ async function showAdminStats() {
     const warning = el('div', 'admin-card admin-empty', t('Статистика пользователей временно недоступна.'));
     appEl.appendChild(warning);
   }
+  statusEl.hidden = true;
+  appEl.hidden = false;
+}
+
+async function showAdminAudit() {
+  currentRender = showAdminAudit;
+  showLoadingView('audit', t('Журнал действий'), title => adminPageTop(title));
+  let data;
+  try {
+    data = await api('/api/admin/audit');
+  } catch (e) {
+    tg.showAlert(e.message);
+    return;
+  }
+  appEl.textContent = '';
+  appEl.appendChild(adminPageTop(t('Журнал действий')));
+  const card = el('div', 'admin-card');
+  card.appendChild(el('div', 'hint', t('Последние действия администраторов.')));
+  const entries = (data && data.entries) || [];
+  if (!entries.length) {
+    card.appendChild(el('div', 'admin-empty', t('Записей пока нет.')));
+  } else {
+    entries.forEach((entry) => {
+      const item = el('div', 'item');
+      const info = el('div', 'info');
+      const title = entry.summary ? `${entry.op} · ${entry.summary}` : entry.op;
+      info.appendChild(el('div', 'title', title));
+      const ts = entry.created_at ? new Date(entry.created_at).toLocaleString() : '';
+      info.appendChild(el('div', 'meta', `${ts} · TG ${entry.actor_id}`));
+      item.appendChild(info);
+      card.appendChild(item);
+    });
+  }
+  appEl.appendChild(card);
   statusEl.hidden = true;
   appEl.hidden = false;
 }
@@ -6038,6 +6244,7 @@ function showAdminSettings(opts) {
   appEl.appendChild(renderAdminBackups(data));
   appEl.appendChild(renderAdminTrial(data));
   appEl.appendChild(renderAdminReferral(data));
+  appEl.appendChild(renderAdminExpiryDays(data));
   appEl.appendChild(renderAdminRegistrationGuard(data));
   statusEl.hidden = true;
   appEl.hidden = false;
@@ -6059,13 +6266,22 @@ function showAdminGiftCodes(onBack) {
   appEl.hidden = false;
 }
 
-function showAdminBroadcast() {
+async function showAdminBroadcast() {
   currentRender = showAdminBroadcast;
   appEl.textContent = '';
   appEl.appendChild(adminPageTop(t('Рассылка')));
-  appEl.appendChild(renderAdminBroadcast());
+  const wrap = el('div');
+  appEl.appendChild(wrap);
   statusEl.hidden = true;
   appEl.hidden = false;
+  wrap.appendChild(el('div', 'hint', t('Загрузка…')));
+  let st = null;
+  try {
+    st = await api('/api/admin/broadcast/status');
+  } catch (_) {}
+  if (currentRender !== showAdminBroadcast) return;
+  wrap.textContent = '';
+  wrap.appendChild(renderAdminBroadcast(st));
 }
 
 (async () => {

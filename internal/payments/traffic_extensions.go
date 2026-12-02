@@ -99,9 +99,14 @@ func (s *Service) confirmTrafficExtensionRequest(ctx context.Context, req *store
 		s.logger.Error("apply traffic extension failed", "user_id", req.RemnawaveID, "err", err.Error())
 		return time.Time{}, fmt.Errorf("apply traffic extension: %w", err)
 	}
-	if _, err := s.store.ConfirmTrafficExtensionRequest(ctx, req.ID, s.now(), expiresAt); err != nil {
+	ok, err := s.store.ConfirmTrafficExtensionRequest(ctx, req.ID, s.now(), expiresAt)
+	if err != nil {
 		s.clearPayButtons(ctx, req.ID)
 		return expiresAt, fmt.Errorf("%w: %v", ErrConfirmedNotMarked, err)
+	}
+	if !ok {
+		s.clearPayButtons(ctx, req.ID)
+		return time.Time{}, ErrRequestResolved
 	}
 	s.clearPayButtons(ctx, req.ID)
 	return expiresAt, nil
@@ -126,5 +131,22 @@ func (s *Service) RunTrafficExtensionResets(ctx context.Context) {
 		if err := s.store.MarkActiveTrafficExtensionsRestored(ctx, req.RemnawaveID, s.now()); err != nil {
 			s.logger.Error("traffic extension reset: mark restored failed", "user_id", req.RemnawaveID, "request_id", req.ID, "err", err.Error())
 		}
+	}
+}
+
+// TrafficExtensionButton returns an inline keyboard with a «Докупить трафик»
+// button when payments and at least one traffic-extension package are enabled.
+func (s *Service) TrafficExtensionButton(ctx context.Context, userID int64) *tg.InlineKeyboardMarkup {
+	if !s.isEnabled() {
+		return nil
+	}
+	opts, err := s.store.ListTrafficExtensionOptions(ctx)
+	if err != nil || len(opts) == 0 {
+		return nil
+	}
+	return &tg.InlineKeyboardMarkup{
+		InlineKeyboard: [][]tg.InlineKeyboardButton{
+			{{Text: i18n.T("📊 Докупить трафик"), CallbackData: fmt.Sprintf("tex:pay:%d", userID)}},
+		},
 	}
 }

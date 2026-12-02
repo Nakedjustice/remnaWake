@@ -29,6 +29,7 @@ type sender interface {
 type payFlow interface {
 	RememberUser(ctx context.Context, u store.NotifiedUser) error
 	PaymentButton(userID int64) *tgbot.InlineKeyboardMarkup
+	TrafficExtensionButton(ctx context.Context, userID int64) *tgbot.InlineKeyboardMarkup
 }
 
 // sentMarker is the subset of *store.Store the notify job needs to deduplicate
@@ -51,9 +52,10 @@ type Service struct {
 	marks       sentMarker
 	prefs       muteChecker
 	logger      *slog.Logger
-	dryRun      bool
-	winbackDays []int // days after expiry to send win-back messages; empty = off
-	now         func() time.Time
+	dryRun       bool
+	winbackDays  []int        // days after expiry to send win-back messages; empty = off
+	expiryDaysFn func() []int // days before expiry; nil falls back to triggerDays
+	now          func() time.Time
 	// sendWindow, when non-nil, gates delivery: Run only proceeds if it returns
 	// true for the current time. main wires this to the daily RUN_AT window so an
 	// off-hour RUN_ON_START sweep (e.g. a restart at 00:09) doesn't page users
@@ -106,11 +108,25 @@ func (s *Service) Run(ctx context.Context) error {
 		skippedMuted  int
 		notified      int
 		winbackSent   int
+		trafficSent   int
 		failed        int
 	)
 
 	for i := range users {
 		u := &users[i]
+
+		// Proactive traffic warnings run for every active subscriber with a
+		// finite limit and linked Telegram ID, independent of expiry milestones.
+		if u.Status == remnawave.StatusActive && (u.ExpireAt.IsZero() || u.ExpireAt.After(now)) &&
+			u.TelegramID != nil && *u.TelegramID != 0 && u.TrafficLimitBytes > 0 {
+			sent, sendFailed := s.maybeNotifyTraffic(ctx, u, now, logger)
+			if sent {
+				trafficSent++
+			}
+			if sendFailed {
+				failed++
+			}
+		}
 
 		// Classify: pre-expiry reminder for active users, win-back for expired
 		// ones. ACTIVE with a past expiry covers panel status lag; DISABLED and
@@ -129,7 +145,7 @@ func (s *Service) Run(ctx context.Context) error {
 				continue
 			}
 			days = daysUntil(now, u.ExpireAt)
-			if !shouldNotify(days) {
+			if !containsDay(s.activeExpiryDays(), days) {
 				continue
 			}
 			kind = store.NotificationExpiry
@@ -243,10 +259,134 @@ func (s *Service) Run(ctx context.Context) error {
 		"skipped_muted", skippedMuted,
 		"notified", notified,
 		"winback", winbackSent,
+		"traffic_notified", trafficSent,
 		"failed", failed,
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 	return nil
+}
+
+const bytesPerGB = 1024 * 1024 * 1024
+
+func (s *Service) maybeNotifyTraffic(ctx context.Context, u *remnawave.User, now time.Time, logger *slog.Logger) (sent, sendFailed bool) {
+	threshold := trafficThreshold(u.UserTraffic.UsedTrafficBytes, u.TrafficLimitBytes)
+	if threshold == 0 {
+		return false, false
+	}
+	chatID := *u.TelegramID
+	if s.prefs != nil {
+		if muted, err := s.prefs.NotificationMuted(ctx, chatID, store.NotificationExpiry); err != nil {
+			logger.Error("check traffic notification mute failed", "err", err.Error(), "chat_id", chatID)
+		} else if muted {
+			return false, false
+		}
+	}
+
+	cycleKey := trafficCycleKey(u, now)
+	text := fmt.Sprintf(i18n.T("📊 %s, использовано %s трафика (%s из %s)."),
+		html.EscapeString(u.Username), fmt.Sprintf("%d%%", threshold),
+		formatTrafficBytes(u.UserTraffic.UsedTrafficBytes),
+		formatTrafficBytes(u.TrafficLimitBytes))
+
+	logEntry := logger.With(
+		"user_id", u.ID,
+		"username", u.Username,
+		"chat_id", chatID,
+		"kind", store.NotificationTraffic,
+		"threshold", threshold,
+		"cycle_key", cycleKey.Format(time.RFC3339),
+	)
+	if s.dryRun {
+		logEntry.Info("dry-run: would send traffic warning", "text", text)
+		return true, false
+	}
+
+	ok, err := s.marks.TryMarkNotificationSent(ctx, u.ID, store.NotificationTraffic, threshold, cycleKey)
+	if err != nil {
+		logEntry.Error("mark traffic notification failed", "err", err.Error())
+		return false, true
+	}
+	if !ok {
+		return false, false
+	}
+
+	if err := s.pay.RememberUser(ctx, store.NotifiedUser{
+		RemnawaveID: u.ID,
+		Username:    u.Username,
+		TelegramID:  chatID,
+		ExpireAt:    u.ExpireAt,
+	}); err != nil {
+		s.logger.Error("remember user failed", "err", err.Error(), "user_id", u.ID)
+	}
+
+	if err := s.tg.SendWithKeyboard(ctx, chatID, text, s.pay.TrafficExtensionButton(ctx, u.ID)); err != nil {
+		logEntry.Error("telegram traffic send failed", "err", err.Error())
+		if uerr := s.marks.UnmarkNotificationSent(ctx, u.ID, store.NotificationTraffic, threshold, cycleKey); uerr != nil {
+			logEntry.Error("unmark traffic notification failed", "err", uerr.Error())
+		}
+		return false, true
+	}
+	logEntry.Info("traffic notification sent", "text", text)
+	return true, false
+}
+
+func trafficThreshold(used, limit int64) int {
+	if limit <= 0 || used <= 0 {
+		return 0
+	}
+	pct := float64(used) * 100 / float64(limit)
+	switch {
+	case pct >= 95:
+		return 95
+	case pct >= 80:
+		return 80
+	default:
+		return 0
+	}
+}
+
+func trafficCycleKey(u *remnawave.User, now time.Time) time.Time {
+	n := now.UTC()
+	switch u.TrafficLimitStrategy {
+	case "DAY":
+		return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC)
+	case "WEEK":
+		offset := (int(n.Weekday()) + 6) % 7
+		return time.Date(n.Year(), n.Month(), n.Day()-offset, 0, 0, 0, 0, time.UTC)
+	case "MONTH":
+		return time.Date(n.Year(), n.Month(), 1, 0, 0, 0, 0, time.UTC)
+	default:
+		return u.ExpireAt
+	}
+}
+
+func formatTrafficBytes(b int64) string {
+	if b < 0 {
+		b = 0
+	}
+	gb := float64(b) / float64(bytesPerGB)
+	if b%bytesPerGB == 0 {
+		return fmt.Sprintf("%d %s", b/bytesPerGB, i18n.T("ГБ"))
+	}
+	return fmt.Sprintf("%.1f %s", gb, i18n.T("ГБ"))
+}
+
+func (s *Service) SetExpiryDaysFunc(fn func() []int) {
+	s.expiryDaysFn = fn
+}
+
+func (s *Service) SetExpiryDays(days []int) {
+	copied := append([]int(nil), days...)
+	s.expiryDaysFn = func() []int { return copied }
+}
+
+func (s *Service) activeExpiryDays() []int {
+	if s.expiryDaysFn != nil {
+		if days := s.expiryDaysFn(); len(days) > 0 {
+			return days
+		}
+	}
+	return triggerDays
 }
 
 func shouldNotify(days int) bool {

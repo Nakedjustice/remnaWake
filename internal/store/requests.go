@@ -331,3 +331,19 @@ func (s *Store) RejectPaymentRequest(ctx context.Context, id int64, rejectedAt t
 	n, err := res.RowsAffected()
 	return n > 0, err
 }
+
+// ExpireStalePendingPaymentRequests rejects abandoned pending payment requests
+// older than olderThan for the named provider. Charged Telegram Stars requests
+// (where provider_txn_id holds the Telegram charge ID) are never auto-expired.
+func (s *Store) ExpireStalePendingPaymentRequests(ctx context.Context, provider string, olderThan, resolvedAt time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE payment_requests
+		SET status = 'rejected', confirmed_at = ?
+		WHERE status = 'pending' AND provider = ? AND created_at < ?
+		  AND (provider != 'telegram_stars' OR provider_txn_id = '')
+	`, formatTime(resolvedAt), provider, formatTime(olderThan))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}

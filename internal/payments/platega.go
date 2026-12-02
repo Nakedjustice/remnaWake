@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Nakedjustice/remnaWake/internal/i18n"
 	"github.com/Nakedjustice/remnaWake/internal/store"
@@ -21,6 +22,10 @@ const plategaPayloadPrefix = "req:"
 
 // plategaStatusConfirmed is the Platega transaction status that means paid.
 const plategaStatusConfirmed = "CONFIRMED"
+
+// plategaReconcileMaxAge bounds how long pending Platega transactions continue
+// to be polled by the background reconciler.
+const plategaReconcileMaxAge = 24 * time.Hour
 
 // startPlategaPayment creates a pending platega payment request (no admin DM),
 // opens a Platega transaction for it and returns the request id and the redirect
@@ -173,18 +178,75 @@ func (s *Service) finalizePlategaByTxn(ctx context.Context, txnID string) error 
 		return fmt.Errorf("confirm platega request %d: %w", req.ID, err)
 	}
 
-	if confirmed.TelegramID != 0 {
-		if confirmed.Kind == store.PaymentKindTrafficExtension {
-			_ = s.bot.SendPlain(ctx, confirmed.TelegramID, fmt.Sprintf(
-				i18n.T("✅ Оплата получена! Для «%s» добавлено %d ГБ трафика до %s."),
-				confirmed.Username, confirmed.TrafficGB, newExpireAt.Format("02.01.2006")))
-		} else {
-			_ = s.bot.SendPlain(ctx, confirmed.TelegramID, fmt.Sprintf(
-				i18n.T("✅ Оплата получена! Подписка для «%s» продлена до %s."),
-				confirmed.Username, newExpireAt.Format("02.01.2006")))
+	s.notifyOnlinePaymentConfirmed(ctx, confirmed, newExpireAt)
+	return nil
+}
+
+// notifyOnlinePaymentConfirmed sends the user confirmation after an automatic
+// online payment (Platega or Telegram Stars) is applied to the panel.
+func (s *Service) notifyOnlinePaymentConfirmed(ctx context.Context, confirmed *store.PaymentRequest, newExpireAt time.Time) {
+	if confirmed == nil || confirmed.TelegramID == 0 {
+		return
+	}
+	if confirmed.Kind == store.PaymentKindTrafficExtension {
+		_ = s.bot.SendPlain(ctx, confirmed.TelegramID, fmt.Sprintf(
+			i18n.T("✅ Оплата получена! Для «%s» добавлено %d ГБ трафика до %s."),
+			confirmed.Username, confirmed.TrafficGB, newExpireAt.Format("02.01.2006")))
+		return
+	}
+	_ = s.bot.SendPlain(ctx, confirmed.TelegramID, fmt.Sprintf(
+		i18n.T("✅ Оплата получена! Подписка для «%s» продлена до %s."),
+		confirmed.Username, newExpireAt.Format("02.01.2006")))
+}
+
+// RunPendingPaymentReconcile periodically checks pending automatic payments:
+// recent Platega transactions via gateway polling and already-charged Stars
+// payments whose initial panel confirmation failed.
+func (s *Service) RunPendingPaymentReconcile(ctx context.Context) {
+	if !s.isEnabled() {
+		return
+	}
+	if s.dryRun {
+		s.logger.Info("pending payment reconcile skipped (dry run)")
+		return
+	}
+	pending, err := s.store.ListPaymentRequestsByStatus(ctx, "pending")
+	if err != nil {
+		s.logger.Error("reconcile: list pending requests failed", "err", err.Error())
+		return
+	}
+	now := s.now()
+	plategaOK := s.plategaConfigured()
+	for i := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+		req := &pending[i]
+		switch req.Provider {
+		case ProviderPlatega:
+			if !plategaOK || req.ProviderTxnID == "" || now.Sub(req.CreatedAt) > plategaReconcileMaxAge {
+				continue
+			}
+			if err := s.finalizePlategaByTxn(ctx, req.ProviderTxnID); err != nil {
+				s.logger.Warn("reconcile: platega finalize failed", "req_id", req.ID, "txn", req.ProviderTxnID, "err", err.Error())
+			}
+		case ProviderTelegramStars:
+			// Only retry Stars requests that already received a Telegram payment
+			// charge ID (meaning Telegram charged the user, and panel provisioning failed).
+			if req.ProviderTxnID == "" {
+				continue
+			}
+			confirmed, newExpireAt, err := s.confirmPaymentRequest(ctx, req.ID)
+			switch {
+			case err == nil:
+				s.notifyOnlinePaymentConfirmed(ctx, confirmed, newExpireAt)
+			case errors.Is(err, ErrRequestResolved):
+				continue
+			default:
+				s.logger.Warn("reconcile: stars confirm retry failed", "req_id", req.ID, "charge_id", req.ProviderTxnID, "err", err.Error())
+			}
 		}
 	}
-	return nil
 }
 
 // plategaWebhook is the JSON body Platega POSTs to the callback URL. It carries

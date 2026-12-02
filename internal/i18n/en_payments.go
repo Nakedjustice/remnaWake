@@ -55,7 +55,7 @@ var enPayments = map[string]string{
 	"✏️ Другой интервал": "✏️ Custom interval",
 	"Введите интервал резервного копирования в днях (целое от 1 до %d):":                                                    "Enter the backup interval in days (integer between 1 and %d):",
 	"Введите целое число от 1 до %d. Пример: 3":                                                                             "Enter an integer between 1 and %d. Example: 3",
-	"📦 Плановая резервная копия базы данных бота. Для восстановления: ./install.sh restore <файл>.":                         "📦 Scheduled backup of the bot database. To restore: ./install.sh restore <file>.",
+	"📦 Плановая резервная копия базы данных бота. Извлеките файл .db из ZIP, затем выполните: ./install.sh restore <файл>.":          "📦 Scheduled backup of the bot database. Extract the .db file from the ZIP, then run: ./install.sh restore <file>.",
 	"📦 Резервная копия базы данных бота. Для восстановления: ./install.sh restore <файл>.":                                  "📦 Backup of the bot database. To restore: ./install.sh restore <file>.",
 	"📦 Резервная копия базы данных бота. Извлеките файл .db из ZIP, затем выполните: ./install.sh restore <файл>.":          "📦 Backup of the bot database. Extract the .db file from the ZIP, then run: ./install.sh restore <file>.",
 	"📦 Создать резервную копию":                                                                                             "📦 Create backup",
@@ -210,6 +210,9 @@ var enPayments = map[string]string{
 	"Ошибка проверки оплаты, попробуйте позже.":                                     "Payment check failed, try again later.",
 	"✅ Оплата получена, подписка продлена!":                                         "✅ Payment received, subscription extended!",
 	"Оплата ещё не поступила. Если вы оплатили — подождите минуту и нажмите снова.": "Payment has not arrived yet. If you have paid, wait a minute and tap again.",
+	"⚠️ Оплата получена, но сейчас не удалось автоматически продлить подписку. Администратор уже уведомлён и скоро всё активирует.": "⚠️ Payment received, but automatic renewal failed right now. An administrator has been notified and will activate it shortly.",
+	"🚨 Оплата Telegram Stars получена, но продление не применилось!\n\nЗаявка №%d · %s (TG %d)\nCharge ID: %s\nОшибка: %s":        "🚨 Telegram Stars payment received, but renewal could not be applied!\n\nRequest #%d · %s (TG %d)\nCharge ID: %s\nError: %s",
+	"🔄 Повторить продление": "🔄 Retry renewal",
 
 	// Traffic extensions
 	"📊 Докупить трафик":           "📊 Buy extra traffic",
@@ -659,8 +662,13 @@ var enPayments = map[string]string{
 	"\nВыручка за 30 дней (всего): %s": "\nRevenue in the last 30 days (total): %s",
 	"\n\nИнфраструктура:\n":            "\n\nInfrastructure:\n",
 	"• серверов: %d\n":                 "• servers: %d\n",
-	"• расходы в месяц: %s":            "• monthly cost: %s",
-	"\n• без курса: %d":                "\n• without a rate: %d",
+	"• расходы в месяц: %s":                                   "• monthly cost: %s",
+	"\n• без курса: %d":                                       "\n• without a rate: %d",
+	"\n\nПрибыль за 30 дней (доход − расход): %s":            "\n\nNet profit (30 days, revenue − expenses): %s",
+	"📋 Журнал действий":                                      "📋 Audit log",
+	"📋 Журнал действий администраторов":                      "📋 Admin audit log",
+	"Не удалось загрузить журнал действий.":                   "Could not load the audit log.",
+	"Записей пока нет.":                                       "No entries yet.",
 
 	// Device slots (self-service HWID management)
 	"📱 Мои устройства":                   "📱 My devices",
@@ -680,4 +688,27 @@ var enPayments = map[string]string{
 	"Устройство не найдено. Обновите список.":           "Device not found. Refresh the list.",
 	"Управление устройствами сейчас недоступно.":        "Device management is unavailable right now.",
 	"Ваш Telegram пока не привязан к профилю подписки.": "Your Telegram is not linked to a subscription profile yet.",
+
+	// Segmented broadcasts and live cancel
+	"Активные":          "Active",
+	"Истекают ≤ 7 дн.":  "Expiring ≤ 7 d.",
+	"Истёкшие":          "Expired",
+	"Все":               "All",
+	"%s (%d чел.)":      "%s (%d users)",
+	"\n\nАудитория: %s\nЗапустить рассылку?":              "\n\nAudience: %s\nStart broadcast?",
+	"Рассылка остановлена: отправлено %d, ошибок %d.":    "Broadcast stopped: sent %d, failed %d.",
+	"Некорректные параметры рассылки.":                    "Invalid broadcast parameters.",
+	"⏹ Остановить рассылку":                               "⏹ Stop broadcast",
+	"Активной рассылки нет.":                              "No active broadcast.",
+	"Останавливаю рассылку…":                              "Stopping broadcast…",
+
+	// Telegram Stars post-charge refund
+	"↩️ Вернуть Stars": "↩️ Refund Stars",
+	"Заявка уже обрабатывается.":                                       "Request is already being processed.",
+	"Возврат доступен только для оплаченных заявок Telegram Stars.":    "Refund is only available for paid Telegram Stars requests.",
+	"Не удалось вернуть Stars, попробуйте позже.":                      "Could not refund Stars, please try again later.",
+	"Stars возвращены, но статус заявки не обновлён.":                  "Stars were refunded, but the request status was not updated.",
+	"⭐️ Оплата Telegram Stars по заявке №%d возвращена.":               "⭐️ Your Telegram Stars payment for request #%d has been refunded.",
+	"Возврат Stars выполнен (dry-run).":                                "Stars refund executed (dry-run).",
+	"⭐️ Stars возвращены.":                                             "⭐️ Stars refunded.",
 }

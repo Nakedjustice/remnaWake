@@ -166,3 +166,30 @@ func TestDispatchStopsOnContextCancellation(t *testing.T) {
 		t.Fatalf("handled %d updates after cancellation, want 0", called)
 	}
 }
+
+func TestDispatchRecoversFromHandlerPanic(t *testing.T) {
+	updates := []tgbot.Update{
+		msgUpdate(1, 10, "boom"),
+		msgUpdate(2, 10, "after-boom"),
+		msgUpdate(3, 20, "healthy"),
+	}
+	var mu sync.Mutex
+	seen := map[int64][]string{}
+	dispatchUpdates(context.Background(), updates, func(_ context.Context, u tgbot.Update) {
+		if u.Message.Text == "boom" {
+			panic("unexpected nil deref")
+		}
+		mu.Lock()
+		seen[u.Message.Chat.ID] = append(seen[u.Message.Chat.ID], u.Message.Text)
+		mu.Unlock()
+	})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen[10]) != 1 || seen[10][0] != "after-boom" {
+		t.Fatalf("chat 10 saw %v, want [after-boom]", seen[10])
+	}
+	if len(seen[20]) != 1 || seen[20][0] != "healthy" {
+		t.Fatalf("chat 20 saw %v, want [healthy]", seen[20])
+	}
+}

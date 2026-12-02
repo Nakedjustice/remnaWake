@@ -73,6 +73,10 @@ type WebPaymentAnalytics struct {
 	InviteRevenueLabel string               `json:"invite_revenue_label"`
 	TotalRevenue       int                  `json:"total_revenue"` // payments + gifts + invites
 	TotalRevenueLabel  string               `json:"total_revenue_label"`
+	Expenses           int                  `json:"expenses"`
+	ExpensesLabel      string               `json:"expenses_label"`
+	NetProfit          int                  `json:"net_profit"`
+	NetProfitLabel     string               `json:"net_profit_label"`
 	ConversionRate     float64              `json:"conversion_rate"`
 	Daily              []WebPaymentDaily    `json:"daily"`
 	Providers          []WebPaymentProvider `json:"providers"`
@@ -103,6 +107,12 @@ func (s *Service) adminPaymentReport(ctx context.Context, f WebPaymentFilter) (*
 	if err != nil {
 		return nil, fmt.Errorf("read payment report: %w", err)
 	}
+	_, monthly, _, err := s.infraMonthlySummary(ctx)
+	if err != nil {
+		return nil, err
+	}
+	expenses := int(math.Round(monthly * float64(f.Days) / 30.0))
+	netProfit := report.Analytics.TotalRevenue - expenses
 
 	out := &WebPaymentReport{
 		Days: f.Days, Items: make([]WebPaymentRecord, 0, len(report.Items)), Total: report.Total,
@@ -117,6 +127,10 @@ func (s *Service) adminPaymentReport(ctx context.Context, f WebPaymentFilter) (*
 			InviteRevenueLabel: s.priceLabel(report.Analytics.InviteRevenue),
 			TotalRevenue:       report.Analytics.TotalRevenue,
 			TotalRevenueLabel:  s.priceLabel(report.Analytics.TotalRevenue),
+			Expenses:           expenses,
+			ExpensesLabel:      s.priceLabel(expenses),
+			NetProfit:          netProfit,
+			NetProfitLabel:     s.profitLabel(netProfit),
 			Daily:              make([]WebPaymentDaily, 0, len(report.Analytics.Daily)),
 			Providers:          make([]WebPaymentProvider, 0, len(report.Analytics.Providers)),
 		},

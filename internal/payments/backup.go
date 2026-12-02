@@ -155,10 +155,7 @@ func (s *Service) RunScheduledBackup(ctx context.Context) {
 		return
 	}
 
-	filename, data, err := s.buildBackupDocument(ctx)
-	if err == nil && len(data) > maxBackupUploadBytes {
-		err = ErrBackupTooLarge
-	}
+	filename, data, err := s.buildBackupArchive(ctx)
 	if err != nil {
 		if errors.Is(err, ErrBackupTooLarge) {
 			warning := i18n.T("⚠️ Резервная копия базы данных больше 50 МБ и не может быть отправлена в Telegram. Сделайте бэкап на сервере вручную.")
@@ -170,7 +167,7 @@ func (s *Service) RunScheduledBackup(ctx context.Context) {
 		return
 	}
 
-	caption := i18n.T("📦 Плановая резервная копия базы данных бота. Для восстановления: ./install.sh restore <файл>.")
+	caption := i18n.T("📦 Плановая резервная копия базы данных бота. Извлеките файл .db из ZIP, затем выполните: ./install.sh restore <файл>.")
 	sentAny := false
 	for _, adminID := range s.adminIDs {
 		if _, _, err := s.bot.SendDocumentUpload(ctx, adminID, filename, data, caption, nil); err != nil {

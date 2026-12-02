@@ -782,3 +782,40 @@ func TestAdminRecordManualPayment(t *testing.T) {
 		t.Fatalf("unknown user: err = %v, want ErrRequestNotFound", err)
 	}
 }
+
+func TestAdminExpiryDaysValidationPersistenceAndPanel(t *testing.T) {
+	svc, _, _, _ := newTestService(t)
+	ctx := context.Background()
+
+	svc.InitExpiryDays([]int{14, 7, 1})
+	panel, err := runOp[*WebAdminPanel](t, ctx, svc, adminTG, "panel.get", nil)
+	if err != nil {
+		t.Fatalf("panel.get: %v", err)
+	}
+	if len(panel.ExpiryDays) != 3 || panel.ExpiryDays[0] != 14 || panel.ExpiryDays[1] != 7 || panel.ExpiryDays[2] != 1 {
+		t.Fatalf("initial panel.ExpiryDays = %v", panel.ExpiryDays)
+	}
+
+	// Admin updates days out of order and with a duplicate; server deduplicates and sorts descending.
+	if err := runOpErr(ctx, svc, adminTG, "expiry_days.set", &AdminExpiryDaysInput{Days: []int{2, 10, 2, 5}}); err != nil {
+		t.Fatalf("expiry_days.set: %v", err)
+	}
+	got := svc.ExpiryDays()
+	if len(got) != 3 || got[0] != 10 || got[1] != 5 || got[2] != 2 {
+		t.Fatalf("after set ExpiryDays = %v, want [10 5 2]", got)
+	}
+
+	// Persisted admin override beats env default on restart.
+	svc.InitExpiryDays([]int{7, 3, 1})
+	gotAfterInit := svc.ExpiryDays()
+	if len(gotAfterInit) != 3 || gotAfterInit[0] != 10 || gotAfterInit[1] != 5 || gotAfterInit[2] != 2 {
+		t.Fatalf("persisted ExpiryDays overwritten by default: %v", gotAfterInit)
+	}
+
+	// Invalid inputs rejected.
+	for _, bad := range [][]int{{}, {0, 3}, {400}, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}} {
+		if err := runOpErr(ctx, svc, adminTG, "expiry_days.set", &AdminExpiryDaysInput{Days: bad}); !errors.Is(err, ErrBadInput) {
+			t.Errorf("bad days %v: err=%v, want ErrBadInput", bad, err)
+		}
+	}
+}

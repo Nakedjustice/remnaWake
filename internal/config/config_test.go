@@ -551,3 +551,38 @@ func TestLoadBackupRejectsBadInterval(t *testing.T) {
 		t.Fatalf("error = %v, want mention of DB_BACKUP_INTERVAL_DAYS", err)
 	}
 }
+
+func TestLoadExpiryDaysDefaultCustomAndInvalid(t *testing.T) {
+	baseEnv := func() {
+		t.Setenv("REMNAWAVE_BASE_URL", "https://panel.example.com")
+		t.Setenv("REMNAWAVE_API_TOKEN", "tok")
+		t.Setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+	}
+
+	baseEnv()
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("default Load: %v", err)
+	}
+	if len(cfg.ExpiryDays) != 3 || cfg.ExpiryDays[0] != 7 || cfg.ExpiryDays[1] != 3 || cfg.ExpiryDays[2] != 1 {
+		t.Fatalf("default ExpiryDays = %v, want [7 3 1]", cfg.ExpiryDays)
+	}
+
+	baseEnv()
+	t.Setenv("EXPIRY_DAYS", "14, 5, 1")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("custom Load: %v", err)
+	}
+	if len(cfg.ExpiryDays) != 3 || cfg.ExpiryDays[0] != 14 || cfg.ExpiryDays[1] != 5 || cfg.ExpiryDays[2] != 1 {
+		t.Fatalf("custom ExpiryDays = %v, want [14 5 1]", cfg.ExpiryDays)
+	}
+
+	for _, bad := range []string{"0", "abc", "400"} {
+		baseEnv()
+		t.Setenv("EXPIRY_DAYS", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "EXPIRY_DAYS") {
+			t.Fatalf("bad EXPIRY_DAYS=%q error=%v, want mention of EXPIRY_DAYS", bad, err)
+		}
+	}
+}

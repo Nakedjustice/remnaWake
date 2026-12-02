@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -210,6 +211,14 @@ CREATE TABLE IF NOT EXISTS registration_guards (
   updated_at      TEXT NOT NULL,
   unblocked_at    TEXT
 );
+CREATE TABLE IF NOT EXISTS admin_audit_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_id   INTEGER NOT NULL,
+  op         TEXT NOT NULL,
+  summary    TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_log_created ON admin_audit_log(created_at DESC, id DESC);
 `
 
 // New opens (creating if needed) the SQLite database at path and applies migrations.
@@ -219,11 +228,15 @@ func New(path string) (*Store, error) {
 			return nil, fmt.Errorf("create db dir: %w", err)
 		}
 	}
-	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
+	// SQLite allows a single writer at a time; capping the Go pool to one
+	// connection serialises read/write transactions cleanly and prevents
+	// SQLITE_BUSY errors when concurrent chat handlers and HTTP requests run.
+	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
@@ -249,6 +262,9 @@ func New(path string) (*Store, error) {
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// Ping verifies that the underlying SQLite connection responds.
+func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
 
 func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 

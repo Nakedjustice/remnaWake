@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"mime/multipart"
@@ -521,11 +522,33 @@ func (f *fakeAdmin) RunAdminOp(_ context.Context, actorID int64, name string, in
 		return nil, f.err
 	case "broadcast.start":
 		p := in.(*payments.AdminBroadcastInput)
-		rec(adminCall{Name: "broadcast", A: actorID, Text: p.Message})
+		label := p.Message
+		if p.Segment != "" {
+			label = p.Segment + ":" + p.Message
+		}
+		rec(adminCall{Name: "broadcast", A: actorID, Text: label})
 		if f.err != nil {
 			return nil, f.err
 		}
 		return &payments.WebBroadcastResult{Ok: true, Started: true}, nil
+	case "broadcast.status":
+		rec(adminCall{Name: "broadcast_status", A: actorID})
+		if f.err != nil {
+			return nil, f.err
+		}
+		return &payments.WebBroadcastStatus{
+			Running: true,
+			Segment: payments.BroadcastSegmentActive,
+			Sent:    3,
+			Total:   10,
+			Counts:  payments.WebBroadcastCounts{All: 12, Active: 10, Expiring: 2, Expired: 2},
+		}, nil
+	case "broadcast.cancel":
+		rec(adminCall{Name: "broadcast_cancel", A: actorID})
+		if f.err != nil {
+			return nil, f.err
+		}
+		return &payments.WebBroadcastStatus{Running: false}, nil
 	case "servers.list":
 		rec(adminCall{Name: "list_servers", A: actorID})
 		return nil, f.err
@@ -598,6 +621,16 @@ func (f *fakeAdmin) RunAdminOp(_ context.Context, actorID int64, name string, in
 		p := in.(*payments.AdminTicketInput)
 		rec(adminCall{Name: "support_ticket_close", A: actorID, B: p.TicketID})
 		return nil, f.err
+	case "audit.list":
+		rec(adminCall{Name: "audit_list", A: actorID})
+		if f.err != nil {
+			return nil, f.err
+		}
+		return []payments.WebAdminAuditEntry{{ID: 1, ActorID: actorID, Op: "tariff.set", Summary: "plan=standard months=1 price=150", CreatedAt: "2026-06-15T10:00:00Z"}}, nil
+	case "expiry_days.set":
+		p := in.(*payments.AdminExpiryDaysInput)
+		rec(adminCall{Name: "expiry_days_set", A: actorID, Text: fmt.Sprintf("%v", p.Days)})
+		return nil, f.err
 	}
 	return nil, fmt.Errorf("unknown admin op %q", name)
 }
@@ -667,6 +700,16 @@ func TestPlategaCallbackNoAuth(t *testing.T) {
 	}
 	if len(wh.bodies) != 1 || string(wh.bodies[0]) != body {
 		t.Fatalf("webhook body not forwarded: %v", wh.bodies)
+	}
+
+	// Transient processing failure returns 502 so Platega retries the webhook.
+	whFail := &fakeWebhooks{err: errors.New("panel unavailable")}
+	srvFail := newTestServerFull(&fakeCabinet{}, &fakeAdmin{}, whFail)
+	reqFail := httptest.NewRequest("POST", "/platega/callback", strings.NewReader(body))
+	wFail := httptest.NewRecorder()
+	srvFail.Handler().ServeHTTP(wFail, reqFail)
+	if wFail.Code != http.StatusBadGateway {
+		t.Fatalf("transient webhook error status = %d, want 502", wFail.Code)
 	}
 }
 
@@ -1810,5 +1853,266 @@ func TestHandleAdminManualPayment(t *testing.T) {
 		if rw.Code != tc.want {
 			t.Errorf("err=%v: status = %d, want %d", tc.err, rw.Code, tc.want)
 		}
+	}
+}
+
+func TestAPIErrorResponsesIncludeStableCodes(t *testing.T) {
+	t.Run("cabinet errors", func(t *testing.T) {
+		for _, tc := range []struct {
+			err      error
+			wantCode string
+			wantMsg  string
+		}{
+			{payments.ErrTariffUnknown, "tariff_not_found", "tariff not found"},
+			{payments.ErrTrialAlreadyUsed, "trial_unavailable", "trial not available"},
+			{payments.ErrPanelCreateFailed, "panel_unavailable", "panel request failed, try again later"},
+			{payments.ErrUsernameTaken, "username_taken", "username already taken"},
+			{payments.ErrNotLinked, "profile_not_linked", "profile is not linked to this account"},
+		} {
+			s := newTestServer(&fakeCabinet{trialErr: tc.err})
+			r := httptest.NewRequest("POST", "/api/trial", strings.NewReader(`{"username":"alice"}`))
+			r.Header.Set("Authorization", validAuth(t))
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, r)
+
+			var body map[string]string
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode (%v): %v", tc.err, err)
+			}
+			if body["code"] != tc.wantCode || body["error"] != tc.wantMsg {
+				t.Fatalf("err=%v: got body=%v, want code=%q error=%q", tc.err, body, tc.wantCode, tc.wantMsg)
+			}
+		}
+	})
+
+	t.Run("admin errors", func(t *testing.T) {
+		for _, tc := range []struct {
+			err      error
+			wantCode string
+			wantMsg  string
+		}{
+			{payments.ErrNotAdmin, "forbidden", "доступ запрещён"},
+			{payments.ErrRequestResolved, "already_resolved", "уже обработано"},
+			{payments.ErrBroadcastInProgress, "broadcast_in_progress", "рассылка уже выполняется"},
+			{payments.ErrBackupTooLarge, "backup_too_large", "резервная копия больше 50 МБ"},
+			{payments.ErrPanelUnavailable, "panel_unavailable", "панель недоступна, попробуйте позже"},
+		} {
+			s := newTestServerWithAdmin(&fakeCabinet{}, &fakeAdmin{err: tc.err})
+			r := httptest.NewRequest("POST", "/api/admin/backup", nil)
+			r.Header.Set("Authorization", validAuth(t))
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, r)
+
+			var body map[string]string
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode (%v): %v", tc.err, err)
+			}
+			if body["code"] != tc.wantCode || body["error"] != tc.wantMsg {
+				t.Fatalf("err=%v: got body=%v, want code=%q error=%q", tc.err, body, tc.wantCode, tc.wantMsg)
+			}
+		}
+	})
+}
+
+func TestHandleAdminAudit(t *testing.T) {
+	adm := &fakeAdmin{}
+	srv := newTestServerWithAdmin(&fakeCabinet{}, adm)
+
+	req := httptest.NewRequest("GET", "/api/admin/audit", nil)
+	req.Header.Set("Authorization", validAuth(t))
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	var got struct {
+		Entries []payments.WebAdminAuditEntry `json:"entries"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(got.Entries) != 1 || got.Entries[0].Op != "tariff.set" {
+		t.Fatalf("entries = %+v", got.Entries)
+	}
+
+	srvDeny := newTestServerWithAdmin(&fakeCabinet{}, &fakeAdmin{err: payments.ErrNotAdmin})
+	reqDeny := httptest.NewRequest("GET", "/api/admin/audit", nil)
+	reqDeny.Header.Set("Authorization", validAuth(t))
+	wDeny := httptest.NewRecorder()
+	srvDeny.Handler().ServeHTTP(wDeny, reqDeny)
+	if wDeny.Code != http.StatusForbidden {
+		t.Fatalf("non-admin status = %d, want 403", wDeny.Code)
+	}
+}
+
+func TestHealthzEndpoint(t *testing.T) {
+	srv := newTestServer(&fakeCabinet{})
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
+		t.Fatalf("without healthcheck: status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	srv.SetHealthCheck(func(context.Context) error { return nil })
+	wOK := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(wOK, req)
+	if wOK.Code != http.StatusOK {
+		t.Fatalf("healthy check: status=%d body=%s", wOK.Code, wOK.Body.String())
+	}
+
+	srv.SetHealthCheck(func(context.Context) error { return errors.New("db down") })
+	wFail := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(wFail, req)
+	if wFail.Code != http.StatusServiceUnavailable || !strings.Contains(wFail.Body.String(), `"code":"unhealthy"`) {
+		t.Fatalf("failing check: status=%d body=%s", wFail.Code, wFail.Body.String())
+	}
+}
+
+func TestSecurityHeadersPresent(t *testing.T) {
+	srv := newTestServer(&fakeCabinet{data: &payments.WebCabinet{}})
+	for _, target := range []struct {
+		path string
+		auth string
+	}{
+		{"/", ""},
+		{"/api/me", validAuth(t)},
+	} {
+		req := httptest.NewRequest(http.MethodGet, target.path, nil)
+		if target.auth != "" {
+			req.Header.Set("Authorization", target.auth)
+		}
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s X-Content-Type-Options = %q", target.path, got)
+		}
+		if got := w.Header().Get("Referrer-Policy"); got != "no-referrer" {
+			t.Errorf("%s Referrer-Policy = %q", target.path, got)
+		}
+		if got := w.Header().Get("Content-Security-Policy"); !strings.Contains(got, "https://telegram.org") || !strings.Contains(got, "frame-ancestors") {
+			t.Errorf("%s CSP = %q", target.path, got)
+		}
+		if got := w.Header().Get("X-Frame-Options"); got != "" {
+			t.Errorf("%s X-Frame-Options = %q, must stay unset for Telegram iframe", target.path, got)
+		}
+	}
+}
+
+func TestRateLimitWebhookAndSensitiveUserRoutes(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+
+	t.Run("platega webhook burst", func(t *testing.T) {
+		srv := newTestServerFull(&fakeCabinet{}, &fakeAdmin{}, &fakeWebhooks{})
+		srv.now = func() time.Time { return now }
+		h := srv.Handler()
+
+		for i := 0; i < 10; i++ {
+			req := httptest.NewRequest(http.MethodPost, "/platega/callback", strings.NewReader(`{"transactionId":"tx"}`))
+			req.RemoteAddr = "198.51.100.2:1234"
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Fatalf("call %d status=%d, want 200", i, w.Code)
+			}
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/platega/callback", strings.NewReader(`{"transactionId":"tx"}`))
+		req.RemoteAddr = "198.51.100.2:1234"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), `"code":"rate_limited"`) {
+			t.Fatalf("limited webhook: status=%d retry=%q body=%s", w.Code, w.Header().Get("Retry-After"), w.Body.String())
+		}
+	})
+
+	t.Run("sensitive user route burst", func(t *testing.T) {
+		srv := newTestServer(&fakeCabinet{})
+		srv.now = func() time.Time { return now }
+		h := srv.Handler()
+		auth := validAuth(t)
+
+		for i := 0; i < 5; i++ {
+			req := httptest.NewRequest(http.MethodPost, "/api/register", strings.NewReader(`{"query":"alice"}`))
+			req.Header.Set("Authorization", auth)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Fatalf("call %d status=%d, want 200", i, w.Code)
+			}
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/api/register", strings.NewReader(`{"query":"alice"}`))
+		req.Header.Set("Authorization", auth)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), `"code":"rate_limited"`) {
+			t.Fatalf("limited user route: status=%d retry=%q body=%s", w.Code, w.Header().Get("Retry-After"), w.Body.String())
+		}
+
+		// Advancing clock refills bucket.
+		now = now.Add(time.Minute)
+		reqAfter := httptest.NewRequest(http.MethodPost, "/api/register", strings.NewReader(`{"query":"alice"}`))
+		reqAfter.Header.Set("Authorization", auth)
+		wAfter := httptest.NewRecorder()
+		h.ServeHTTP(wAfter, reqAfter)
+		if wAfter.Code != http.StatusOK {
+			t.Fatalf("after refill: status=%d, want 200", wAfter.Code)
+		}
+	})
+}
+
+func TestAdminBroadcastSegmentStatusAndCancelRoutes(t *testing.T) {
+	adm := &fakeAdmin{}
+	srv := newTestServerWithAdmin(&fakeCabinet{}, adm)
+	h := srv.Handler()
+	auth := validAuth(t)
+
+	// GET status
+	reqSt := httptest.NewRequest(http.MethodGet, "/api/admin/broadcast/status", nil)
+	reqSt.Header.Set("Authorization", auth)
+	wSt := httptest.NewRecorder()
+	h.ServeHTTP(wSt, reqSt)
+	if wSt.Code != http.StatusOK || !strings.Contains(wSt.Body.String(), `"active":10`) {
+		t.Fatalf("broadcast status: code=%d body=%s", wSt.Code, wSt.Body.String())
+	}
+
+	// POST start with segment
+	reqStart := httptest.NewRequest(http.MethodPost, "/api/admin/broadcast", strings.NewReader(`{"message":"Hello","segment":"active"}`))
+	reqStart.Header.Set("Authorization", auth)
+	wStart := httptest.NewRecorder()
+	h.ServeHTTP(wStart, reqStart)
+	if wStart.Code != http.StatusOK || !strings.Contains(wStart.Body.String(), `"started":true`) {
+		t.Fatalf("broadcast start: code=%d body=%s", wStart.Code, wStart.Body.String())
+	}
+
+	// POST cancel
+	reqCancel := httptest.NewRequest(http.MethodPost, "/api/admin/broadcast/cancel", strings.NewReader(`{}`))
+	reqCancel.Header.Set("Authorization", auth)
+	wCancel := httptest.NewRecorder()
+	h.ServeHTTP(wCancel, reqCancel)
+	if wCancel.Code != http.StatusOK || !strings.Contains(wCancel.Body.String(), `"running":false`) {
+		t.Fatalf("broadcast cancel: code=%d body=%s", wCancel.Code, wCancel.Body.String())
+	}
+
+	if len(adm.calls) != 3 || adm.calls[1].Text != "active:Hello" || adm.calls[2].Name != "broadcast_cancel" {
+		t.Fatalf("unexpected admin calls: %+v", adm.calls)
+	}
+}
+
+func TestAdminExpiryDaysRoute(t *testing.T) {
+	adm := &fakeAdmin{}
+	srv := newTestServerWithAdmin(&fakeCabinet{}, adm)
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/expiry-days", strings.NewReader(`{"days":[14,7,1]}`))
+	req.Header.Set("Authorization", validAuth(t))
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if len(adm.calls) != 1 || adm.calls[0].Name != "expiry_days_set" || adm.calls[0].Text != "[14 7 1]" {
+		t.Fatalf("unexpected calls: %+v", adm.calls)
 	}
 }

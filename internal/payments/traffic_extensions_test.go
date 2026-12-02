@@ -43,3 +43,19 @@ func TestConfirmTrafficExtensionAppliesTemporaryLimitAndResetRestoresBase(t *tes
 		t.Fatalf("extension not marked restored: %+v", got)
 	}
 }
+
+func TestTrafficExtensionButtonDependsOnConfiguredOptions(t *testing.T) {
+	svc, _, _, st := newTestService(t)
+	ctx := context.Background()
+
+	if kb := svc.TrafficExtensionButton(ctx, 42); kb != nil {
+		t.Fatalf("expected nil button when no options exist, got %+v", kb)
+	}
+	if err := st.UpsertTrafficExtensionOption(ctx, 50, 250); err != nil {
+		t.Fatalf("upsert option: %v", err)
+	}
+	kb := svc.TrafficExtensionButton(ctx, 42)
+	if kb == nil || len(kb.InlineKeyboard) != 1 || kb.InlineKeyboard[0][0].CallbackData != "tex:pay:42" {
+		t.Fatalf("unexpected traffic extension button: %+v", kb)
+	}
+}

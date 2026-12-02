@@ -57,6 +57,14 @@ func TestInstallScriptV2Contract(t *testing.T) {
 		"REMNAWAKE_SKIP_SELF_UPDATE",
 		`doctor_section "Installer"`,
 		"install.sh freshness",
+		"EXPIRY_DAYS=$EXPIRY_DAYS",
+		"TRIAL_REQUIRE_APPROVAL=$TRIAL_REQUIRE_APPROVAL",
+		"DB_BACKUP_ENABLED=$DB_BACKUP_ENABLED",
+		"DB_BACKUP_INTERVAL_DAYS=$DB_BACKUP_INTERVAL_DAYS",
+		"extract_backup_zip()",
+		"bot healthcheck",
+		"tui_menu_select()",
+		"toggle_ui_lang()",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("install.sh is missing %q", want)
@@ -90,6 +98,11 @@ func TestInstallSmokeScriptCoversSelectedPortAndUpdate(t *testing.T) {
 		"^XRAY_CHECKER_PUBLIC_URL=https://bot.example.com/checker/$",
 		`METRICS_BASE_PATH: "${XRAY_CHECKER_BASE_PATH}"`,
 		"127.0.0.1:2112:2112",
+		"EXPIRY_DAYS=7,3,1",
+		"TRIAL_REQUIRE_APPROVAL=false",
+		"DB_BACKUP_ENABLED=false",
+		"OK: bot healthcheck",
+		"restore-me.zip",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("smoke script is missing %q", want)

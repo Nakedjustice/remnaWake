@@ -223,19 +223,93 @@ func (s *Service) HandleSuccessfulPayment(ctx context.Context, m *tg.Message) bo
 		return true // a concurrent finalize already confirmed it
 	case err != nil:
 		s.logger.Error("stars: confirm request failed", "req_id", reqID, "err", err.Error())
+		if req.TelegramID != 0 {
+			_ = s.bot.SendPlain(ctx, req.TelegramID,
+				i18n.T("⚠️ Оплата получена, но сейчас не удалось автоматически продлить подписку. Администратор уже уведомлён и скоро всё активирует."))
+		}
+		if s.isEnabled() {
+			alertText := fmt.Sprintf(
+				i18n.T("🚨 Оплата Telegram Stars получена, но продление не применилось!\n\nЗаявка №%d · %s (TG %d)\nCharge ID: %s\nОшибка: %s"),
+				req.ID, req.Username, req.TelegramID, sp.TelegramPaymentChargeID, err.Error())
+			retryKB := &tg.InlineKeyboardMarkup{InlineKeyboard: [][]tg.InlineKeyboardButton{{
+				{Text: i18n.T("🔄 Повторить продление"), CallbackData: fmt.Sprintf("ok:%d", req.ID)},
+				{Text: i18n.T("↩️ Вернуть Stars"), CallbackData: fmt.Sprintf("stars_refund:%d", req.ID)},
+			}}}
+			s.notifyAdminsWithKeyboard(ctx, s.payMsgs, req.ID, alertText, retryKB, "stars: alert admin failed")
+		}
 		return true
 	}
 
-	if confirmed.TelegramID != 0 {
-		if confirmed.Kind == store.PaymentKindTrafficExtension {
-			_ = s.bot.SendPlain(ctx, confirmed.TelegramID, fmt.Sprintf(
-				i18n.T("✅ Оплата получена! Для «%s» добавлено %d ГБ трафика до %s."),
-				confirmed.Username, confirmed.TrafficGB, newExpireAt.Format("02.01.2006")))
-		} else {
-			_ = s.bot.SendPlain(ctx, confirmed.TelegramID, fmt.Sprintf(
-				i18n.T("✅ Оплата получена! Подписка для «%s» продлена до %s."),
-				confirmed.Username, newExpireAt.Format("02.01.2006")))
-		}
+	s.notifyOnlinePaymentConfirmed(ctx, confirmed, newExpireAt)
+	return true
+}
+
+// handleStarsRefund lets an admin refund a charged Telegram Stars payment whose
+// panel activation failed, then marks the request rejected and logs the audit event.
+func (s *Service) handleStarsRefund(ctx context.Context, cb *tg.CallbackQuery) bool {
+	if !s.isEnabled() || !s.isAdmin(cb.From.ID) {
+		_ = s.bot.AnswerCallbackQuery(ctx, cb.ID, i18n.T("Недостаточно прав."))
+		return true
 	}
+	reqID, err := strconv.ParseInt(strings.TrimPrefix(cb.Data, "stars_refund:"), 10, 64)
+	if err != nil {
+		_ = s.bot.AnswerCallbackQuery(ctx, cb.ID, i18n.T("Не удалось распознать заявку."))
+		return true
+	}
+	if !s.beginConfirmRequest(reqID) {
+		_ = s.bot.AnswerCallbackQuery(ctx, cb.ID, i18n.T("Заявка уже обрабатывается."))
+		return true
+	}
+	defer s.endConfirmRequest(reqID)
+
+	req, err := s.store.GetPaymentRequest(ctx, reqID)
+	if err != nil {
+		s.logger.Error("stars refund: get request failed", "req_id", reqID, "err", err.Error())
+		_ = s.bot.AnswerCallbackQuery(ctx, cb.ID, i18n.T("Ошибка, попробуйте позже."))
+		return true
+	}
+	if req == nil {
+		_ = s.bot.AnswerCallbackQuery(ctx, cb.ID, i18n.T("Заявка не найдена."))
+		return true
+	}
+	if req.Status != "pending" {
+		_ = s.bot.AnswerCallbackQuery(ctx, cb.ID, i18n.T("Заявка уже обработана."))
+		return true
+	}
+	if req.Provider != ProviderTelegramStars || req.ProviderTxnID == "" || req.TelegramID == 0 {
+		_ = s.bot.AnswerCallbackQuery(ctx, cb.ID, i18n.T("Возврат доступен только для оплаченных заявок Telegram Stars."))
+		return true
+	}
+
+	if !s.dryRun {
+		if err := s.bot.RefundStarPayment(ctx, req.TelegramID, req.ProviderTxnID); err != nil {
+			s.logger.Error("stars refund: bot call failed", "req_id", req.ID, "err", err.Error())
+			_ = s.bot.AnswerCallbackQuery(ctx, cb.ID, i18n.T("Не удалось вернуть Stars, попробуйте позже."))
+			return true
+		}
+	} else {
+		s.logger.Info("dry-run: would refund star payment", "req_id", req.ID, "telegram_id", req.TelegramID)
+	}
+
+	ok, err := s.store.RejectPaymentRequest(ctx, req.ID, s.now())
+	if err != nil || !ok {
+		if err != nil {
+			s.logger.Error("stars refund: reject request failed", "req_id", req.ID, "err", err.Error())
+		}
+		_ = s.bot.AnswerCallbackQuery(ctx, cb.ID, i18n.T("Stars возвращены, но статус заявки не обновлён."))
+		return true
+	}
+	s.clearPayButtons(ctx, req.ID)
+	_ = s.bot.SendPlain(ctx, req.TelegramID,
+		fmt.Sprintf(i18n.T("⭐️ Оплата Telegram Stars по заявке №%d возвращена."), req.ID))
+	if err := s.store.RecordAdminAudit(ctx, cb.From.ID, "stars.refund",
+		fmt.Sprintf("req=#%d tg=%d", req.ID, req.TelegramID), s.now()); err != nil {
+		s.logger.Error("audit log failed", "op", "stars.refund", "err", err.Error())
+	}
+	if s.dryRun {
+		_ = s.bot.AnswerCallbackQuery(ctx, cb.ID, i18n.T("Возврат Stars выполнен (dry-run)."))
+		return true
+	}
+	_ = s.bot.AnswerCallbackQuery(ctx, cb.ID, i18n.T("⭐️ Stars возвращены."))
 	return true
 }

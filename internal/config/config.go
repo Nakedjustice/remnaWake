@@ -19,6 +19,7 @@ type Config struct {
 	Scheduler   SchedulerConfig
 	HTTP        HTTPConfig
 	WebApp      WebAppConfig
+	ExpiryDays  []int
 	Winback     WinbackConfig
 	Platega     PlategaConfig
 	Stars       StarsConfig
@@ -193,6 +194,11 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	expiryDays, err := parseDaysList("EXPIRY_DAYS", getenv("EXPIRY_DAYS", "7,3,1"))
+	if err != nil {
+		return nil, err
+	}
+
 	winbackDays, err := parseDaysList("WINBACK_DAYS", getenv("WINBACK_DAYS", "1,3"))
 	if err != nil {
 		return nil, err
@@ -221,6 +227,7 @@ func Load() (*Config, error) {
 			PublicURL: strings.TrimRight(strings.TrimSpace(os.Getenv("WEBAPP_URL")), "/"),
 			Listen:    getenv("WEBAPP_LISTEN", ":8080"),
 		},
+		ExpiryDays: expiryDays,
 		Winback: WinbackConfig{
 			Enabled: getenvBool("WINBACK_ENABLED", true),
 			Days:    winbackDays,
@@ -316,6 +323,14 @@ func (c *Config) validate() error {
 	}
 	if _, err := time.Parse("15:04", c.Scheduler.RunAt); err != nil {
 		return fmt.Errorf("invalid RUN_AT (expected HH:MM): %q", c.Scheduler.RunAt)
+	}
+	if len(c.ExpiryDays) == 0 {
+		return errors.New("EXPIRY_DAYS must list at least one day")
+	}
+	for _, d := range c.ExpiryDays {
+		if d < 1 || d > 365 {
+			return fmt.Errorf("EXPIRY_DAYS values must be between 1 and 365, got %d", d)
+		}
 	}
 	if c.Winback.Enabled && len(c.Winback.Days) == 0 {
 		return errors.New("WINBACK_DAYS must list at least one day when WINBACK_ENABLED is true")

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	tg "github.com/Nakedjustice/remnaWake/internal/telegram"
 )
@@ -217,5 +218,149 @@ func TestBroadcastSendWithoutDraft(t *testing.T) {
 	got := bot.sent[len(bot.sent)-1].Text
 	if !strings.Contains(got, "Нет текста") {
 		t.Fatalf("unexpected reply: %q", got)
+	}
+}
+
+func TestBroadcastStopsOnShutdownContextCancel(t *testing.T) {
+	svc, bot, _, _ := newTestService(t)
+	shutdownCtx, cancel := context.WithCancel(context.Background())
+	svc.SetShutdownContext(shutdownCtx)
+
+	var subs []Subscriber
+	for i := 1; i <= 20; i++ {
+		subs = append(subs, Subscriber{TelegramID: int64(i)})
+	}
+	svc.finder = &fakeFinder{all: subs}
+	bot.beforeSend = func(chatID int64) {
+		if chatID == 2 {
+			cancel()
+		}
+	}
+
+	reqCtx, reqCancel := context.WithCancel(context.Background())
+	if _, err := runOp[*WebBroadcastResult](t, reqCtx, svc, 1000, "broadcast.start", &AdminBroadcastInput{Message: "hi"}); err != nil {
+		t.Fatalf("start broadcast: %v", err)
+	}
+	// Cancelling the HTTP request context must NOT abort the broadcast.
+	reqCancel()
+	svc.Wait()
+
+	if got := bot.sentCount(); got >= 20 {
+		t.Fatalf("sent %d messages even after shutdownCtx cancelled, expected early stop", got)
+	}
+}
+
+func TestBroadcastSegmentSelectionAndMultiProfilePriority(t *testing.T) {
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	subs := []Subscriber{
+		{TelegramID: 10, Status: "ACTIVE", ExpireAt: now.AddDate(0, 1, 0)},  // active long
+		{TelegramID: 20, Status: "ACTIVE", ExpireAt: now.AddDate(0, 0, 3)},  // active + expiring
+		{TelegramID: 30, Status: "EXPIRED", ExpireAt: now.AddDate(0, 0, -2)}, // expired only
+		// User 40 has both an active and an expired profile -> must count as active, NOT expired.
+		{TelegramID: 40, Status: "ACTIVE", ExpireAt: now.AddDate(0, 2, 0)},
+		{TelegramID: 40, Status: "EXPIRED", ExpireAt: now.AddDate(0, 0, -5)},
+		{TelegramID: 0, Status: "ACTIVE", ExpireAt: now.AddDate(0, 1, 0)}, // unlinked
+	}
+
+	counts := broadcastAudienceCounts(subs, now)
+	if counts.All != 4 || counts.Active != 3 || counts.Expiring != 1 || counts.Expired != 1 {
+		t.Fatalf("counts = %+v, want All=4 Active=3 Expiring=1 Expired=1", counts)
+	}
+
+	assertRecipients := func(seg string, want []int64) {
+		t.Helper()
+		got := selectBroadcastRecipients(subs, seg, now)
+		if len(got) != len(want) {
+			t.Fatalf("segment %q recipients=%v, want %v", seg, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("segment %q recipients=%v, want %v", seg, got, want)
+			}
+		}
+	}
+	assertRecipients(BroadcastSegmentAll, []int64{10, 20, 30, 40})
+	assertRecipients(BroadcastSegmentActive, []int64{10, 20, 40})
+	assertRecipients(BroadcastSegmentExpiring, []int64{20})
+	assertRecipients(BroadcastSegmentExpired, []int64{30})
+}
+
+func TestBroadcastSegmentSwitchAndLiveStop(t *testing.T) {
+	svc, bot, _, _ := newTestService(t)
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+	svc.finder = &fakeFinder{all: []Subscriber{
+		{TelegramID: 10, Status: "ACTIVE", ExpireAt: now.AddDate(0, 1, 0)},
+		{TelegramID: 20, Status: "ACTIVE", ExpireAt: now.AddDate(0, 0, 2)},
+		{TelegramID: 30, Status: "EXPIRED", ExpireAt: now.AddDate(0, 0, -1)},
+	}}
+	ctx := context.Background()
+
+	// Start draft and enter text.
+	if !svc.HandleCallback(ctx, &tg.CallbackQuery{
+		ID: "c1", From: tg.User{ID: 1000},
+		Message: &tg.Message{MessageID: 5, Chat: tg.Chat{ID: 1000}}, Data: "adm:bcast",
+	}) {
+		t.Fatal("adm:bcast not handled")
+	}
+	if !svc.HandleAdminCommand(ctx, msg(1000, "News")) {
+		t.Fatal("broadcast draft not consumed")
+	}
+
+	// Switch segment to active and verify EditMessageText updated preview.
+	if !svc.HandleCallback(ctx, &tg.CallbackQuery{
+		ID: "c2", From: tg.User{ID: 1000},
+		Message: &tg.Message{MessageID: 6, Chat: tg.Chat{ID: 1000}}, Data: "adm:bc_seg:active",
+	}) {
+		t.Fatal("adm:bc_seg:active not handled")
+	}
+	if len(bot.edits) == 0 || !strings.Contains(bot.edits[len(bot.edits)-1].Text, "Активные (2") {
+		t.Fatalf("preview edit missing active segment count: %+v", bot.edits)
+	}
+
+	// Now test live stop via broadcast.cancel / adm:bc_stop.
+	var subs []Subscriber
+	for i := 1; i <= 15; i++ {
+		subs = append(subs, Subscriber{TelegramID: int64(i), Status: "ACTIVE", ExpireAt: now.AddDate(0, 1, 0)})
+	}
+	svc.finder = &fakeFinder{all: subs}
+	bot.sent = nil
+
+	firstSent := make(chan struct{})
+	release := make(chan struct{})
+	bot.beforeSend = func(chatID int64) {
+		if chatID == 1 {
+			close(firstSent)
+			<-release
+		}
+	}
+
+	if _, err := runOp[*WebBroadcastResult](t, ctx, svc, 1000, "broadcast.start", &AdminBroadcastInput{
+		Message: "Bulk", Segment: BroadcastSegmentActive,
+	}); err != nil {
+		t.Fatalf("broadcast.start: %v", err)
+	}
+	<-firstSent
+
+	status, err := runOp[*WebBroadcastStatus](t, ctx, svc, 1000, "broadcast.status", nil)
+	if err != nil {
+		t.Fatalf("broadcast.status: %v", err)
+	}
+	if !status.Running || status.Segment != BroadcastSegmentActive || status.Total != 15 || status.Counts.Active != 15 {
+		t.Fatalf("unexpected running status: %+v", status)
+	}
+
+	if _, err := runOp[*WebBroadcastStatus](t, ctx, svc, 1000, "broadcast.cancel", nil); err != nil {
+		t.Fatalf("broadcast.cancel: %v", err)
+	}
+	close(release)
+	svc.Wait()
+
+	last := bot.sent[len(bot.sent)-1]
+	if !strings.Contains(last.Text, "остановлена") {
+		t.Fatalf("expected stopped summary message, got %+v", last)
+	}
+	if bot.sentCount() >= 15 {
+		t.Fatalf("expected early stop, sent %d messages", bot.sentCount())
 	}
 }

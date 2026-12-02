@@ -17,9 +17,10 @@ import (
 )
 
 type Client struct {
-	baseURL  string
-	apiToken string
-	http     *http.Client
+	baseURL    string
+	apiToken   string
+	http       *http.Client
+	retryDelay func(attempt int) time.Duration
 }
 
 // panelMaxIdleConns is how many warm connections to keep to the panel. Every
@@ -27,6 +28,20 @@ type Client struct {
 // connections per host — anything beyond that pays a fresh TCP+TLS handshake on
 // every concurrent request.
 const panelMaxIdleConns = 32
+
+const maxGetAttempts = 3
+
+func defaultRetryDelay(attempt int) time.Duration {
+	return time.Duration(attempt) * 150 * time.Millisecond
+}
+
+func retryableStatus(code int) bool {
+	switch code {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
 
 func NewClient(baseURL, apiToken string, timeout time.Duration) (*Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -39,6 +54,7 @@ func NewClient(baseURL, apiToken string, timeout time.Duration) (*Client, error)
 			Timeout:   timeout,
 			Transport: transport,
 		},
+		retryDelay: defaultRetryDelay,
 	}, nil
 }
 
@@ -68,41 +84,99 @@ func (c *Client) GetUsers(ctx context.Context) ([]User, error) {
 // sent with Content-Type set. Transport, 401, and non-2xx failures return an
 // op-prefixed error in the panel error format together with the HTTP status
 // (0 on transport failure) so callers can single out 404s; a 2xx response
-// returns the raw body.
+// returns the raw body. Idempotent GET requests retry transient transport and
+// 429/502/503/504 errors up to maxGetAttempts times.
 func (c *Client) do(ctx context.Context, method, endpoint, op string, reqBody any) ([]byte, int, error) {
-	var rdr io.Reader
+	var bodyBytes []byte
 	if reqBody != nil {
 		b, err := json.Marshal(reqBody)
 		if err != nil {
 			return nil, 0, err
 		}
-		rdr = bytes.NewReader(b)
+		bodyBytes = b
 	}
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, rdr)
-	if err != nil {
-		return nil, 0, err
+
+	attempts := 1
+	if method == http.MethodGet {
+		attempts = maxGetAttempts
 	}
-	c.setRequestHeaders(req)
-	if reqBody != nil {
-		req.Header.Set("Content-Type", "application/json")
+
+	delayFn := c.retryDelay
+	if delayFn == nil {
+		delayFn = defaultRetryDelay
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return nil, 0, fmt.Errorf("%s: %w", op, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusUnauthorized {
-		return nil, resp.StatusCode, fmt.Errorf("%s: unauthorized (status=%d)", op, resp.StatusCode)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+
+	for attempt := 1; attempt <= attempts; attempt++ {
+		var rdr io.Reader
+		if bodyBytes != nil {
+			rdr = bytes.NewReader(bodyBytes)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, endpoint, rdr)
+		if err != nil {
+			return nil, 0, err
+		}
+		c.setRequestHeaders(req)
+		if bodyBytes != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+
+		resp, err := c.http.Do(req)
+		if err != nil {
+			if attempt < attempts && ctx.Err() == nil {
+				if waitErr := waitRetry(ctx, delayFn(attempt)); waitErr != nil {
+					return nil, 0, fmt.Errorf("%s: %w", op, waitErr)
+				}
+				continue
+			}
+			return nil, 0, fmt.Errorf("%s: %w", op, err)
+		}
+
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			body, readErr := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if readErr != nil {
+				if attempt < attempts && ctx.Err() == nil {
+					if waitErr := waitRetry(ctx, delayFn(attempt)); waitErr != nil {
+						return nil, resp.StatusCode, fmt.Errorf("%s: %w", op, waitErr)
+					}
+					continue
+				}
+				return nil, resp.StatusCode, readErr
+			}
+			return body, resp.StatusCode, nil
+		}
+
 		b, _ := io.ReadAll(resp.Body)
-		return nil, resp.StatusCode, fmt.Errorf("%s: status=%d body=%s", op, resp.StatusCode, textutil.Truncate(string(b), 300))
+		_ = resp.Body.Close()
+		status := resp.StatusCode
+
+		if attempt < attempts && retryableStatus(status) && ctx.Err() == nil {
+			if waitErr := waitRetry(ctx, delayFn(attempt)); waitErr != nil {
+				return nil, status, fmt.Errorf("%s: %w", op, waitErr)
+			}
+			continue
+		}
+		if status == http.StatusUnauthorized {
+			return nil, status, fmt.Errorf("%s: unauthorized (status=%d)", op, status)
+		}
+		return nil, status, fmt.Errorf("%s: status=%d body=%s", op, status, textutil.Truncate(string(b), 300))
 	}
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, resp.StatusCode, err
+
+	return nil, 0, fmt.Errorf("%s: exhausted retry attempts", op)
+}
+
+func waitRetry(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
 	}
-	return body, resp.StatusCode, nil
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 func (c *Client) fetchUsersPage(ctx context.Context, start, size int) ([]User, int64, error) {

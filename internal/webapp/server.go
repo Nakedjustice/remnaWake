@@ -63,22 +63,40 @@ type Webhooks interface {
 // Server hosts the Telegram Mini App: embedded static frontend plus the JSON
 // API authenticated via Telegram initData.
 type Server struct {
-	cabinet  Cabinet
-	admin    Admin
-	webhooks Webhooks
-	botToken string
-	logger   *slog.Logger
-	now      func() time.Time
+	cabinet        Cabinet
+	admin          Admin
+	webhooks       Webhooks
+	healthCheck    func(context.Context) error
+	webhookLimiter *rateLimiter
+	userLimiter    *rateLimiter
+	botToken       string
+	logger         *slog.Logger
+	now            func() time.Time
 }
 
 func NewServer(cabinet Cabinet, admin Admin, webhooks Webhooks, botToken string, logger *slog.Logger) *Server {
-	return &Server{cabinet: cabinet, admin: admin, webhooks: webhooks, botToken: botToken, logger: logger, now: time.Now}
+	return &Server{
+		cabinet:        cabinet,
+		admin:          admin,
+		webhooks:       webhooks,
+		webhookLimiter: newRateLimiter(30, 10),
+		userLimiter:    newRateLimiter(12, 5),
+		botToken:       botToken,
+		logger:         logger,
+		now:            time.Now,
+	}
+}
+
+// SetHealthCheck registers a readiness probe run by GET /healthz.
+func (s *Server) SetHealthCheck(fn func(context.Context) error) {
+	s.healthCheck = fn
 }
 
 // Handler returns the mini app HTTP handler (static files + /api routes).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/", staticHandler())
+	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	// Public payment-gateway callback (no initData auth): Platega verifies the
 	// transaction itself via its API, so the body is trusted only for its id.
 	mux.HandleFunc("POST /platega/callback", s.handlePlategaCallback)
@@ -87,12 +105,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/traffic-extension", s.withUser(s.handleTrafficExtension))
 	mux.HandleFunc("POST /api/gift", s.withUser(s.handleGift))
 	mux.HandleFunc("POST /api/invite", s.withUser(s.handleInvite))
-	mux.HandleFunc("POST /api/register", s.withUser(s.handleRegister))
-	mux.HandleFunc("POST /api/gift/redeem", s.withUser(s.handleGiftRedeem))
-	mux.HandleFunc("POST /api/receipt", s.withUser(s.handleReceipt))
-	mux.HandleFunc("POST /api/platega/check", s.withUser(s.handlePlategaCheck))
+	mux.HandleFunc("POST /api/register", s.withRateLimitedUser(s.handleRegister))
+	mux.HandleFunc("POST /api/gift/redeem", s.withRateLimitedUser(s.handleGiftRedeem))
+	mux.HandleFunc("POST /api/receipt", s.withRateLimitedUser(s.handleReceipt))
+	mux.HandleFunc("POST /api/platega/check", s.withRateLimitedUser(s.handlePlategaCheck))
 	mux.HandleFunc("POST /api/notifications", s.withUser(s.handleNotifications))
-	mux.HandleFunc("POST /api/trial", s.withUser(s.handleTrial))
+	mux.HandleFunc("POST /api/trial", s.withRateLimitedUser(s.handleTrial))
 	mux.HandleFunc("GET /api/devices", s.withUser(s.handleDevices))
 	mux.HandleFunc("POST /api/devices/revoke", s.withUser(s.handleDeviceRevoke))
 	mux.HandleFunc("GET /api/support", s.withSupportUser(s.handleSupport))
@@ -107,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/backup", s.adminOp("backup.send", nil, ""))
 	mux.HandleFunc("GET /api/admin/action-center", s.adminOp("action_center.get", nil, ""))
 	mux.HandleFunc("GET /api/admin/stats", s.adminOp("stats.get", nil, ""))
+	mux.HandleFunc("GET /api/admin/audit", s.adminOp("audit.list", nil, "entries"))
 	mux.HandleFunc("GET /api/admin/analytics", s.handleAdminAnalytics) // query-param input
 	mux.HandleFunc("GET /api/admin/proxy-health", s.adminOp("proxy_health.get", nil, ""))
 	mux.HandleFunc("POST /api/admin/proxy-notification", s.adminOp("proxy_notification.set", func() any { return &payments.AdminProxyNotifInput{} }, ""))
@@ -116,6 +135,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/gift/delete", s.adminIDOp("gift.delete"))
 	mux.HandleFunc("POST /api/admin/invite/delete", s.adminIDOp("invite.delete"))
 	mux.HandleFunc("POST /api/admin/backup/schedule", s.adminOp("backup.schedule.set", func() any { return &payments.AdminBackupScheduleInput{} }, ""))
+	mux.HandleFunc("POST /api/admin/expiry-days", s.adminOp("expiry_days.set", func() any { return &payments.AdminExpiryDaysInput{} }, ""))
 	mux.HandleFunc("POST /api/admin/updates/check", s.adminOp("updates.check", nil, ""))
 	mux.HandleFunc("POST /api/admin/updates/interval", s.adminOp("updates.interval.set", func() any { return &payments.AdminIntervalInput{} }, ""))
 	mux.HandleFunc("GET /api/admin/support", s.adminOp("support.conversations", nil, "conversations"))
@@ -147,6 +167,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/user/find", s.adminOp("user.find", func() any { return &payments.AdminFindUserInput{} }, "user"))
 	mux.HandleFunc("POST /api/admin/user/update", s.adminOp("user.update", func() any { return &payments.WebUserUpdate{} }, ""))
 	mux.HandleFunc("POST /api/admin/broadcast", s.adminOp("broadcast.start", func() any { return &payments.AdminBroadcastInput{} }, ""))
+	mux.HandleFunc("GET /api/admin/broadcast/status", s.adminOp("broadcast.status", nil, ""))
+	mux.HandleFunc("POST /api/admin/broadcast/cancel", s.adminOp("broadcast.cancel", nil, ""))
 	mux.HandleFunc("GET /api/admin/servers", s.adminOp("servers.list", nil, ""))
 	mux.HandleFunc("POST /api/admin/server", s.adminOp("server.save", func() any { return &payments.WebInfraServerInput{} }, ""))
 	mux.HandleFunc("POST /api/admin/server/delete", s.adminIDOp("server.delete"))
@@ -165,7 +187,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/invite-request/reject", s.adminIDOp("invite_request.reject"))
 	mux.HandleFunc("POST /api/admin/trial-request/confirm", s.adminIDOp("trial_request.approve"))
 	mux.HandleFunc("POST /api/admin/trial-request/reject", s.adminIDOp("trial_request.reject"))
-	return gzipMiddleware(mux)
+	return securityHeadersMiddleware(gzipMiddleware(mux))
 }
 
 // Run serves the mini app on addr until ctx is cancelled.
@@ -260,6 +282,44 @@ func (s *Server) withUser(fn func(w http.ResponseWriter, r *http.Request, userID
 	}
 }
 
+func (s *Server) withRateLimitedUser(fn func(w http.ResponseWriter, r *http.Request, userID int64)) http.HandlerFunc {
+	return s.withUser(func(w http.ResponseWriter, r *http.Request, userID int64) {
+		if !s.userLimiter.allow(strconv.FormatInt(userID, 10), s.now()) {
+			w.Header().Set("Retry-After", "60")
+			writeJSONErrorCode(w, http.StatusTooManyRequests, "too many requests", "rate_limited")
+			return
+		}
+		fn(w, r, userID)
+	})
+}
+
+const miniAppCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors https://web.telegram.org https://*.telegram.org"
+
+// securityHeadersMiddleware hardens browser responses while omitting X-Frame-Options
+// so Telegram Web clients can embed the Mini App inside their iframe.
+func securityHeadersMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+		h.Set("Content-Security-Policy", miniAppCSP)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	if s.healthCheck != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.healthCheck(ctx); err != nil {
+			writeJSONErrorCode(w, http.StatusServiceUnavailable, "unhealthy", "unhealthy")
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 // withSupportUser is the support-route variant of withUser that keeps the
 // blocked-user exemption: the guard still runs but never rejects.
 func (s *Server) withSupportUser(fn func(w http.ResponseWriter, r *http.Request, userID int64)) http.HandlerFunc {
@@ -284,9 +344,14 @@ func decodeBody(w http.ResponseWriter, r *http.Request, limit int64, v any) bool
 
 // handlePlategaCallback receives Platega's webhook. The body carries only a
 // transaction id; the service re-fetches the real status from Platega's API.
-// It always answers 200 (unless the body is unreadable) so Platega does not
-// retry already-handled or not-yet-confirmed events.
+// Already-handled / non-confirmed events return nil and get 200 OK; transient
+// verification or panel failures return 502 so Platega retries later.
 func (s *Server) handlePlategaCallback(w http.ResponseWriter, r *http.Request) {
+	if !s.webhookLimiter.allow(clientIP(r), s.now()) {
+		w.Header().Set("Retry-After", "60")
+		writeJSONErrorCode(w, http.StatusTooManyRequests, "too many requests", "rate_limited")
+		return
+	}
 	if s.webhooks == nil {
 		writeJSONError(w, http.StatusServiceUnavailable, "platega not configured")
 		return
@@ -297,10 +362,9 @@ func (s *Server) handlePlategaCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.webhooks.HandlePlategaWebhook(r.Context(), body); err != nil {
-		// Log and still 200: a 5xx would make Platega retry, but our errors here
-		// are transient verification failures the next callback (or the user's
-		// "check payment" button) will resolve.
 		s.logger.Error("webapp: platega webhook failed", "err", err.Error())
+		writeJSONErrorCode(w, http.StatusBadGateway, "webhook processing failed", "webhook_failed")
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -434,59 +498,59 @@ func (s *Server) handleDeviceRevoke(w http.ResponseWriter, r *http.Request, user
 func (s *Server) writeCabinetError(w http.ResponseWriter, action string, telegramID int64, err error) {
 	switch {
 	case errors.Is(err, payments.ErrNotLinked), errors.Is(err, payments.ErrProfileUnknown):
-		writeJSONError(w, http.StatusForbidden, "profile is not linked to this account")
+		writeJSONErrorCode(w, http.StatusForbidden, "profile is not linked to this account", "profile_not_linked")
 	case errors.Is(err, payments.ErrTariffUnknown):
-		writeJSONError(w, http.StatusBadRequest, "tariff not found")
+		writeJSONErrorCode(w, http.StatusBadRequest, "tariff not found", "tariff_not_found")
 	case errors.Is(err, payments.ErrTrafficExtensionUnknown):
-		writeJSONError(w, http.StatusBadRequest, "traffic extension option not found")
+		writeJSONErrorCode(w, http.StatusBadRequest, "traffic extension option not found", "traffic_extension_not_found")
 	case errors.Is(err, payments.ErrTrafficExtensionActive):
-		writeJSONError(w, http.StatusConflict, "traffic extension already active")
+		writeJSONErrorCode(w, http.StatusConflict, "traffic extension already active", "traffic_extension_active")
 	case errors.Is(err, payments.ErrTrafficExtensionUnavailable):
-		writeJSONError(w, http.StatusConflict, "traffic extension is unavailable for this profile")
+		writeJSONErrorCode(w, http.StatusConflict, "traffic extension is unavailable for this profile", "traffic_extension_unavailable")
 	case errors.Is(err, payments.ErrPlanUnknown):
-		writeJSONError(w, http.StatusBadRequest, "plan not found")
+		writeJSONErrorCode(w, http.StatusBadRequest, "plan not found", "plan_not_found")
 	case errors.Is(err, payments.ErrInvalidUsername):
 		writeJSONErrorCode(w, http.StatusBadRequest, "invalid username", "invalid_username")
 	case errors.Is(err, payments.ErrBadInput):
-		writeJSONError(w, http.StatusBadRequest, "invalid input")
+		writeJSONErrorCode(w, http.StatusBadRequest, "invalid input", "invalid_input")
 	case errors.Is(err, payments.ErrInvalidProfileQuery), errors.Is(err, payments.ErrGiftInvalid), errors.Is(err, payments.ErrReceiptType):
-		writeJSONError(w, http.StatusBadRequest, "invalid input")
+		writeJSONErrorCode(w, http.StatusBadRequest, "invalid input", "invalid_input")
 	case errors.Is(err, payments.ErrProfileLinkedElsewhere):
-		writeJSONError(w, http.StatusForbidden, "profile is linked to another account")
+		writeJSONErrorCode(w, http.StatusForbidden, "profile is linked to another account", "profile_linked_elsewhere")
 	case errors.Is(err, payments.ErrPaymentRequestInaccessible):
-		writeJSONError(w, http.StatusNotFound, "payment request not found")
+		writeJSONErrorCode(w, http.StatusNotFound, "payment request not found", "payment_request_not_found")
 	// A foreign ticket is reported exactly like a missing one (see userTicket).
 	case errors.Is(err, payments.ErrTicketNotFound):
-		writeJSONError(w, http.StatusNotFound, "support ticket not found")
+		writeJSONErrorCode(w, http.StatusNotFound, "support ticket not found", "ticket_not_found")
 	case errors.Is(err, payments.ErrTicketClosed):
-		writeJSONError(w, http.StatusConflict, "support ticket is closed")
+		writeJSONErrorCode(w, http.StatusConflict, "support ticket is closed", "ticket_closed")
 	case errors.Is(err, payments.ErrDeviceNotFound):
-		writeJSONError(w, http.StatusNotFound, "device not found")
+		writeJSONErrorCode(w, http.StatusNotFound, "device not found", "device_not_found")
 	case errors.Is(err, payments.ErrDevicesUnavailable):
-		writeJSONError(w, http.StatusServiceUnavailable, "device management is unavailable")
+		writeJSONErrorCode(w, http.StatusServiceUnavailable, "device management is unavailable", "devices_unavailable")
 	case errors.Is(err, payments.ErrGiftUsed):
-		writeJSONError(w, http.StatusConflict, "gift code already used")
+		writeJSONErrorCode(w, http.StatusConflict, "gift code already used", "gift_used")
 	case errors.Is(err, payments.ErrReceiptSessionExpired):
-		writeJSONError(w, http.StatusGone, "receipt session expired")
+		writeJSONErrorCode(w, http.StatusGone, "receipt session expired", "receipt_session_expired")
 	case errors.Is(err, payments.ErrReceiptTooLarge):
-		writeJSONError(w, http.StatusRequestEntityTooLarge, "receipt is too large")
+		writeJSONErrorCode(w, http.StatusRequestEntityTooLarge, "receipt is too large", "receipt_too_large")
 	case errors.Is(err, payments.ErrPaymentsDisabled), errors.Is(err, payments.ErrTrialDisabled):
-		writeJSONError(w, http.StatusServiceUnavailable, "payments are disabled")
+		writeJSONErrorCode(w, http.StatusServiceUnavailable, "payments are disabled", "payments_disabled")
 	case errors.Is(err, payments.ErrUsernameTaken):
-		writeJSONError(w, http.StatusConflict, "username already taken")
+		writeJSONErrorCode(w, http.StatusConflict, "username already taken", "username_taken")
 	case errors.Is(err, payments.ErrTrialAlreadyUsed), errors.Is(err, payments.ErrTrialNotEligible):
-		writeJSONError(w, http.StatusConflict, "trial not available")
+		writeJSONErrorCode(w, http.StatusConflict, "trial not available", "trial_unavailable")
 	case errors.Is(err, payments.ErrTrialRequestPending):
-		writeJSONError(w, http.StatusConflict, "trial request already pending")
+		writeJSONErrorCode(w, http.StatusConflict, "trial request already pending", "trial_request_pending")
 	case errors.Is(err, payments.ErrPanelCreateFailed):
 		s.logger.Error("webapp: "+action+" failed", "err", err.Error(), "telegram_id", telegramID)
-		writeJSONError(w, http.StatusBadGateway, "panel request failed, try again later")
+		writeJSONErrorCode(w, http.StatusBadGateway, "panel request failed, try again later", "panel_unavailable")
 	case errors.Is(err, payments.ErrPanelUnavailable), errors.Is(err, payments.ErrProviderUnavailable):
 		s.logger.Error("webapp: "+action+" failed", "err", err.Error(), "telegram_id", telegramID)
-		writeJSONError(w, http.StatusBadGateway, "upstream service failed, try again later")
+		writeJSONErrorCode(w, http.StatusBadGateway, "upstream service failed, try again later", "upstream_unavailable")
 	default:
 		s.logger.Error("webapp: "+action+" failed", "err", err.Error(), "telegram_id", telegramID)
-		writeJSONError(w, http.StatusInternalServerError, "internal error, try again later")
+		writeJSONErrorCode(w, http.StatusInternalServerError, "internal error, try again later", "internal_error")
 	}
 }
 
@@ -639,7 +703,7 @@ func (s *Server) handleTrial(w http.ResponseWriter, r *http.Request, userID int6
 func (s *Server) writeAdminError(w http.ResponseWriter, action string, telegramID int64, err error) {
 	switch {
 	case errors.Is(err, payments.ErrNotAdmin), errors.Is(err, payments.ErrPaymentsDisabled):
-		writeJSONError(w, http.StatusForbidden, "доступ запрещён")
+		writeJSONErrorCode(w, http.StatusForbidden, "доступ запрещён", "forbidden")
 	// An approval that trips the username contract has already rejected the
 	// request and notified the user, so this reports a resolved request rather
 	// than bad admin input. The code lets the panel refresh its request list.
@@ -647,40 +711,40 @@ func (s *Server) writeAdminError(w http.ResponseWriter, action string, telegramI
 		writeJSONErrorCode(w, http.StatusConflict,
 			"заявка отклонена: некорректное имя профиля", "invalid_username")
 	case errors.Is(err, payments.ErrBadInput):
-		writeJSONError(w, http.StatusBadRequest, "некорректные данные")
+		writeJSONErrorCode(w, http.StatusBadRequest, "некорректные данные", "invalid_input")
 	case errors.Is(err, payments.ErrTariffUnknown), errors.Is(err, payments.ErrPlanUnknown), errors.Is(err, payments.ErrTrafficExtensionUnknown),
 		errors.Is(err, payments.ErrRequestNotFound), errors.Is(err, payments.ErrInfraServerUnknown),
 		errors.Is(err, payments.ErrRegistrationGuardPatternNotFound), errors.Is(err, payments.ErrRegistrationGuardNotFound):
-		writeJSONError(w, http.StatusNotFound, "не найдено")
+		writeJSONErrorCode(w, http.StatusNotFound, "не найдено", "not_found")
 	case errors.Is(err, payments.ErrTicketNotFound):
-		writeJSONError(w, http.StatusNotFound, "обращение не найдено")
+		writeJSONErrorCode(w, http.StatusNotFound, "обращение не найдено", "ticket_not_found")
 	case errors.Is(err, payments.ErrTicketClosed):
-		writeJSONError(w, http.StatusConflict, "обращение уже закрыто")
+		writeJSONErrorCode(w, http.StatusConflict, "обращение уже закрыто", "ticket_closed")
 	case errors.Is(err, payments.ErrRequestResolved):
-		writeJSONError(w, http.StatusConflict, "уже обработано")
+		writeJSONErrorCode(w, http.StatusConflict, "уже обработано", "already_resolved")
 	case errors.Is(err, payments.ErrBroadcastInProgress):
-		writeJSONError(w, http.StatusConflict, "рассылка уже выполняется")
+		writeJSONErrorCode(w, http.StatusConflict, "рассылка уже выполняется", "broadcast_in_progress")
 	case errors.Is(err, payments.ErrRegistrationGuardPatternExists):
-		writeJSONError(w, http.StatusConflict, "паттерн уже добавлен")
+		writeJSONErrorCode(w, http.StatusConflict, "паттерн уже добавлен", "guard_pattern_exists")
 	case errors.Is(err, payments.ErrBackupDryRun):
-		writeJSONError(w, http.StatusConflict, "резервная копия недоступна в dry-run")
+		writeJSONErrorCode(w, http.StatusConflict, "резервная копия недоступна в dry-run", "backup_dry_run")
 	case errors.Is(err, payments.ErrBackupTooLarge):
-		writeJSONError(w, http.StatusRequestEntityTooLarge, "резервная копия больше 50 МБ")
+		writeJSONErrorCode(w, http.StatusRequestEntityTooLarge, "резервная копия больше 50 МБ", "backup_too_large")
 	case errors.Is(err, payments.ErrBackupCreate):
 		s.logger.Error("webapp: admin "+action+" failed", "err", err.Error(), "telegram_id", telegramID)
-		writeJSONError(w, http.StatusInternalServerError, "не удалось создать резервную копию")
+		writeJSONErrorCode(w, http.StatusInternalServerError, "не удалось создать резервную копию", "backup_create_failed")
 	case errors.Is(err, payments.ErrBackupDelivery):
 		s.logger.Error("webapp: admin "+action+" failed", "err", err.Error(), "telegram_id", telegramID)
-		writeJSONError(w, http.StatusInternalServerError, "не удалось отправить резервную копию")
+		writeJSONErrorCode(w, http.StatusInternalServerError, "не удалось отправить резервную копию", "backup_delivery_failed")
 	case errors.Is(err, payments.ErrPanelCreateFailed):
 		s.logger.Error("webapp: admin "+action+" failed", "err", err.Error(), "telegram_id", telegramID)
-		writeJSONError(w, http.StatusBadGateway, "ошибка создания пользователя в панели, попробуйте позже")
+		writeJSONErrorCode(w, http.StatusBadGateway, "ошибка создания пользователя в панели, попробуйте позже", "panel_create_failed")
 	case errors.Is(err, payments.ErrPanelUnavailable):
 		s.logger.Error("webapp: admin "+action+" failed", "err", err.Error(), "telegram_id", telegramID)
-		writeJSONError(w, http.StatusBadGateway, "панель недоступна, попробуйте позже")
+		writeJSONErrorCode(w, http.StatusBadGateway, "панель недоступна, попробуйте позже", "panel_unavailable")
 	default:
 		s.logger.Error("webapp: admin "+action+" failed", "err", err.Error(), "telegram_id", telegramID)
-		writeJSONError(w, http.StatusInternalServerError, "internal error, try again later")
+		writeJSONErrorCode(w, http.StatusInternalServerError, "internal error, try again later", "internal_error")
 	}
 }
 

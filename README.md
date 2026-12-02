@@ -16,8 +16,9 @@ extends the subscription by the chosen number of months.
 
 ## ✨ Features
 
-- ⏰ **Expiry reminders** 7 / 3 / 1 days before expiry, plus **win-back**
-  messages 1 and 3 days *after* expiry (`WINBACK_DAYS` / `WINBACK_ENABLED`).
+- ⏰ **Expiry reminders** (`EXPIRY_DAYS`, default `7,3,1` days before expiry,
+  editable at runtime in Mini App Settings), plus **win-back** messages 1 and
+  3 days *after* expiry (`WINBACK_DAYS` / `WINBACK_ENABLED`).
 - 💳 **Payment confirmation** — user taps **«Оплатить»**, admin confirms, the
   bot extends the subscription via `PATCH /api/users`. Optional automatic
   online payments via **Platega** (SBP / cards) and/or **Telegram Stars** (⭐).
@@ -94,6 +95,11 @@ button 1 and 3 days later; confirmation extends from `max(now, old expiry)`.
 Чтобы продолжить пользоваться сервисом, продлите подписку.
 ```
 
+**Traffic usage warnings** — for active users with a finite traffic limit, the
+bot sends deduplicated warnings at **80%** and **95%** usage within the active
+reset cycle (attaching a **«📊 Докупить трафик»** button when traffic-extension
+packages are configured).
+
 ## 💳 Payment confirmation (optional)
 
 Enabled only when `TELEGRAM_ADMIN_ID` is set:
@@ -138,7 +144,10 @@ than one is enabled the user picks the method at checkout.
   (`pre_checkout_query` → `successful_payment`).
 
 All confirmations are **idempotent** — duplicate webhooks, button taps or
-payment events never extend a subscription twice.
+payment events never extend a subscription twice. Failed Telegram Stars
+provisioning triggers an admin alert with both a **Retry** (`ok`) and a
+**Refund Stars** (`refundStarPayment`) button, while transient Platega/Stars
+confirmations are retried automatically in the background.
 
 ### 📸 Payment receipt (optional)
 
@@ -178,7 +187,8 @@ The bot chat and Mini App both support this step. JPEG/PNG photos are limited to
 | `/deltraffic <GB>`            | Remove a traffic package      |
 | `/setrequisites`              | Set payment requisites shown after «Оплатить» (two-step) |
 | `/requisites`                 | Show the saved payment requisites |
-| `/stats`                      | 📊 Panel users, 30-day payments & revenue, pending requests, gift codes, pending invites |
+| `/stats`                      | 📊 Panel users, 30-day payments, revenue, expenses & net profit, pending requests, gift codes, pending invites |
+| `/audit`                      | 📋 Admin audit log of mutating actions |
 | `/pending`                    | 🚨 Action center: pending payments/gifts/invites/trials with inline ✅/❌ buttons, plus panel/proxy/infra/update alerts |
 | `/backup`                     | 📦 Send a ZIP archive containing the bot database to your DM |
 
@@ -207,6 +217,9 @@ an applied panel change, and removing an unredeemed gift code makes it unusable)
 - 🔄 **Traffic reset (new users)** — choose the traffic-reset strategy
   (`NO_RESET` / `DAY` / `WEEK` / `MONTH`) applied to **newly created** users
   (`/gift`, `/invite`); it does not rewrite existing users.
+- 📢 **Segmented broadcasts** — filter recipients by audience (**All**,
+  **Active**, **Expiring ≤ 7 d.**, or **Expired**) with recipient-count preview
+  and a live **Stop broadcast** control in both the bot and Mini App.
 
 Both live in `/admin` and in the Mini App admin panel.
 
@@ -472,7 +485,10 @@ groups pending queues, expiring or low-traffic users, proxy/infra/provider alert
 and last-known update status, linking each item to the existing detail page.
 
 **Requirements** — served by the bot on `WEBAPP_LISTEN` (default `:8080`).
-Telegram only opens Mini Apps over **HTTPS**, so put a reverse proxy
+The HTTP server exposes `GET /healthz` (wired to a Docker `--healthcheck`
+probe), sets browser security headers (`CSP`, `X-Content-Type-Options`,
+`Referrer-Policy`), and rate-limits `/platega/callback` and sensitive `/api/*`
+routes. Telegram only opens Mini Apps over **HTTPS**, so put a reverse proxy
 (nginx / Caddy / Traefik) in front and point `WEBAPP_URL` at the public HTTPS
 address. For host-level proxies the installer publishes
 `127.0.0.1:${WEBAPP_HOST_PORT}:8080` (default host port `8080`); if you choose a
@@ -588,7 +604,7 @@ docker compose restart caddy    # in your caddy directory
 | `TZ`                   | no       | `Europe/Moscow`  | IANA timezone                                                |
 | `RUN_AT`               | no       | `09:00`          | Local time of the daily run (`HH:MM`)                        |
 | `LOG_LEVEL`            | no       | `info`           | `debug` / `info` / `warn` / `error`                          |
-| `HTTP_TIMEOUT`         | no       | `15s`            | HTTP request timeout for panel and Bot API calls (Go duration). Telegram long polling has its own budget and is unaffected. |
+| `HTTP_TIMEOUT`         | no       | `15s`            | HTTP request timeout for panel and Bot API calls (Go duration). Transient panel `GET` errors (429/502/503/504 and network drops) retry automatically; Telegram long polling has its own budget and is unaffected. |
 | `DRY_RUN`              | no       | `false`          | Log instead of sending to Telegram                           |
 | `RUN_ON_START`         | no       | `true`           | Run the job on start; reminders are still only sent within the `RUN_AT` hour |
 | `DB_PATH`              | no       | `/data/bot.db`   | SQLite database file path                                    |
@@ -596,6 +612,7 @@ docker compose restart caddy    # in your caddy directory
 | `WEBAPP_URL`           | no       | —                | Public HTTPS URL of the Mini App (empty = off)               |
 | `WEBAPP_LISTEN`        | no       | `:8080`          | Local bind address for the mini app server                   |
 | `WEBAPP_HOST_PORT`     | no       | `8080`           | Host-only reverse-proxy port; installer maps `127.0.0.1:<port>` to container port `8080` |
+| `EXPIRY_DAYS`          | no       | `7,3,1`          | Initial days **before** expiry to send reminders (comma-separated, 1–365); a saved Mini App override wins |
 | `WINBACK_ENABLED`      | no       | `true`           | Send win-back messages after expiry                          |
 | `WINBACK_DAYS`         | no       | `1,3`            | Days **after** expiry to send the win-back message           |
 | `BOT_LANG`             | no       | `ru`             | Bot language: `ru` / `en` (also the Mini App default)        |
@@ -658,11 +675,11 @@ Maintenance helpers:
 
 ```bash
 ./install.sh configure   # first install walks every section; reopens the menu if .env exists
-./install.sh menu        # jump straight to the reconfigure menu to edit one section
-./install.sh doctor      # read-only health report: installer freshness, routes, ports, compose, Watchtower, xray, backups
+./install.sh menu        # interactive control panel (arrows + classic fallback, RU/EN toggle, edit & maintenance)
+./install.sh doctor      # read-only health report: installer freshness, routes, ports, compose/healthcheck, Watchtower, xray, backups
 ./install.sh update      # back up config, pull the image, restart, and refresh install.sh itself
 ./install.sh backup      # copy .env and compose files into ./backups
-./install.sh restore <backup.db>  # replace the bot database with a backup file
+./install.sh restore <backup.db|backup.zip>  # replace the bot database from a .db or .zip backup
 ```
 
 `doctor` explains each finding with the detected value, expected invariant and a
@@ -680,12 +697,13 @@ opt out, e.g. when the file is managed by configuration management.
 
 ### 💾 Database backup & restore
 
-With `DB_BACKUP_ENABLED=true` the bot DMs every admin a compacted copy of its
-SQLite database (`remnawake-backup-<date>.db`) during the daily run, at most
-once per `DB_BACKUP_INTERVAL_DAYS` days. Admins can also request a ZIP archive
-anytime with `/backup`, the Telegram `/admin` menu, or the Mini App admin hub;
-the bot sends it to the requesting admin's chat. Extract the `.db` file before
-restoring it. The environment values seed the initial schedule; **Admin menu
+With `DB_BACKUP_ENABLED=true` the bot DMs every admin a ZIP archive containing
+a compacted copy of its SQLite database (`remnawake-backup-<date>.zip`) during
+the daily run, at most once per `DB_BACKUP_INTERVAL_DAYS` days. Admins can also
+request a ZIP archive anytime with `/backup`, the Telegram `/admin` menu, or the
+Mini App admin hub; the bot sends it to the requesting admin's chat. Pass the
+`.zip` archive directly (or an extracted `.db` file) to `./install.sh restore`.
+The environment values seed the initial schedule; **Admin menu
 → 💾 Database backups** and the Mini App admin panel (**Settings → 💾 Database
 backups**) both enable or disable it and set the interval — 1/3/7/30-day presets
 or any value from 1 to 365 days. Saved settings take precedence after restarts.
@@ -693,7 +711,7 @@ Enabling or changing an active interval makes a backup due at the next daily
 `RUN_AT` without sending one immediately:
 
 ```bash
-./install.sh restore /path/to/remnawake-backup-2026-07-05-0900.db
+./install.sh restore /path/to/remnawake-backup-2026-07-05-0900.zip
 ```
 
 Restore stops the bot, saves the current database to

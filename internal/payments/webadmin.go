@@ -153,9 +153,10 @@ type WebAdminPanel struct {
 	AutoUpdateInterval   string `json:"autoupdate_interval,omitempty"`
 	// Scheduled database backup, editable from the admin panel exactly as from
 	// the bot admin menu.
-	BackupEnabled         bool `json:"backup_enabled"`
-	BackupIntervalDays    int  `json:"backup_interval_days"`
-	BackupMaxIntervalDays int  `json:"backup_max_interval_days"`
+	BackupEnabled         bool  `json:"backup_enabled"`
+	BackupIntervalDays    int   `json:"backup_interval_days"`
+	BackupMaxIntervalDays int   `json:"backup_max_interval_days"`
+	ExpiryDays            []int `json:"expiry_days"`
 	// RegistrationGuardPatterns are operator-defined additions; built-in
 	// impersonation patterns are intentionally fixed in code.
 	RegistrationGuardPatterns []string               `json:"registration_guard_patterns,omitempty"`
@@ -249,6 +250,7 @@ func (s *Service) adminPanelData(ctx context.Context) (*WebAdminPanel, error) {
 	}
 	out.BackupEnabled, out.BackupIntervalDays = s.backupConfig()
 	out.BackupMaxIntervalDays = maxBackupIntervalDays
+	out.ExpiryDays = s.ExpiryDays()
 	out.RegistrationGuardPatterns = s.customRegistrationGuardPatterns()
 	blockedRegistrations, err := s.store.ListBlockedRegistrationGuards(ctx)
 	if err != nil {
@@ -786,17 +788,27 @@ type WebBroadcastResult struct {
 	Started bool `json:"started"`
 }
 
-// adminBroadcast starts a broadcast to every panel user with a linked Telegram
-// ID and returns immediately; progress is reported to the actor's chat.
-func (s *Service) adminBroadcast(ctx context.Context, actorID int64, text string) (*WebBroadcastResult, error) {
+// adminBroadcast starts a broadcast to panel users in the chosen segment with
+// a linked Telegram ID and returns immediately; progress is reported to the
+// actor's chat.
+func (s *Service) adminBroadcast(ctx context.Context, actorID int64, text, segment string) (*WebBroadcastResult, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, ErrBadInput
 	}
-	err := s.startBroadcast(ctx, text, func(ctx context.Context, sent, failed int, err error) {
+	seg, ok := normalizeBroadcastSegment(segment)
+	if !ok {
+		return nil, ErrBadInput
+	}
+	err := s.startBroadcast(ctx, seg, text, func(ctx context.Context, sent, failed int, stopped bool, err error) {
 		if err != nil {
 			s.logger.Error("broadcast: list users failed", "err", err.Error())
 			_ = s.bot.SendPlain(ctx, actorID, i18n.T("Ошибка получения списка пользователей, рассылка не выполнена."))
+			return
+		}
+		if stopped {
+			_ = s.bot.SendPlain(ctx, actorID,
+				fmt.Sprintf(i18n.T("Рассылка остановлена: отправлено %d, ошибок %d."), sent, failed))
 			return
 		}
 		_ = s.bot.SendPlain(ctx, actorID,

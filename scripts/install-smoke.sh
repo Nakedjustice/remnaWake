@@ -112,6 +112,9 @@ EOF
 
 grep -q '^WEBAPP_HOST_PORT=9090$' "$REMNAWAKE_DIR/.env"
 grep -q '^WEBAPP_LISTEN=:8080$' "$REMNAWAKE_DIR/.env"
+grep -q '^EXPIRY_DAYS=7,3,1$' "$REMNAWAKE_DIR/.env"
+grep -q '^TRIAL_REQUIRE_APPROVAL=false$' "$REMNAWAKE_DIR/.env"
+grep -q '^DB_BACKUP_ENABLED=false$' "$REMNAWAKE_DIR/.env"
 grep -q '^TRIAL_ENABLED=true$' "$REMNAWAKE_DIR/.env"
 grep -q '^REFERRAL_ENABLED=true$' "$REMNAWAKE_DIR/.env"
 grep -q '^AUTOUPDATE_IMAGE=ghcr.io/nakedjustice/remnawake:main$' "$REMNAWAKE_DIR/.env"
@@ -148,6 +151,7 @@ grep -q 'nickfedor/watchtower:latest' "$TMP/doctor-stable.log"
 grep -q 'OK: Watchtower Docker API' "$TMP/doctor-stable.log"
 grep -q 'OK: XRAY_CHECKER_URL base path' "$TMP/doctor-stable.log"
 grep -q 'OK: xray-checker METRICS_BASE_PATH' "$TMP/doctor-stable.log"
+grep -q 'OK: bot healthcheck' "$TMP/doctor-stable.log"
 grep -q 'WARN: backup directory' "$TMP/doctor-stable.log"
 grep -q './install.sh backup' "$TMP/doctor-stable.log"
 
@@ -206,16 +210,19 @@ bash "$ROOT/install.sh" doctor >"$TMP/doctor-dev.log" 2>&1
 # Reconfigure menu: editing a single section against the first install must
 # change only that section and preserve the inferred override (host proxy port,
 # watchtower and xray-checker sidecars) without re-visiting those sections.
+# Also verify live RU/EN toggle (T) switches menu labels without losing changes.
 export REMNAWAKE_DIR="$TMP/app"
-bash "$ROOT/install.sh" menu <<'EOF'
+bash "$ROOT/install.sh" menu >"$TMP/menu-run.log" 2>&1 <<'EOF'
 4
 Asia/Tokyo
 10:30
+T
 S
 n
 Q
 EOF
 
+grep -q '\[EN\]' "$TMP/menu-run.log"
 grep -q '^TZ=Asia/Tokyo$' "$REMNAWAKE_DIR/.env"
 grep -q '^RUN_AT=10:30$' "$REMNAWAKE_DIR/.env"
 grep -q '^TELEGRAM_BOT_TOKEN=123456789:' "$REMNAWAKE_DIR/.env"
@@ -305,5 +312,37 @@ if bash "$ROOT/install.sh" restore "$TMP/bogus.db" </dev/null; then
   exit 1
 fi
 test ! -f "$TMP/docker-stop"
+
+# Restore from .zip backup archive as well (matches bot's /backup ZIP output).
+py_cmd=""
+if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+  py_cmd="python3"
+elif command -v python >/dev/null 2>&1 && python --version >/dev/null 2>&1; then
+  py_cmd="python"
+fi
+if [ -n "$py_cmd" ]; then
+  "$py_cmd" - "$TMP/restore-me.zip" "$TMP/bogus.zip" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as zf:
+    zf.writestr("remnawake-backup.db", b"SQLite format 3\000zip-db")
+with zipfile.ZipFile(sys.argv[2], "w") as zf:
+    zf.writestr("notes.txt", b"not a database")
+PY
+  rm -f "$TMP/docker-stop" "$TMP/docker-up" "$TMP/docker-cp-in" "$TMP/docker-cp-out"
+  bash "$ROOT/install.sh" restore "$TMP/restore-me.zip" <<'EOF'
+y
+EOF
+  test -f "$TMP/docker-cp-out"
+  test -f "$TMP/docker-stop"
+  test -f "$TMP/docker-cp-in"
+  test -f "$TMP/docker-up"
+
+  rm -f "$TMP/docker-stop"
+  if bash "$ROOT/install.sh" restore "$TMP/bogus.zip" </dev/null; then
+    echo "restore accepted a bogus zip archive" >&2
+    exit 1
+  fi
+  test ! -f "$TMP/docker-stop"
+fi
 
 echo "install smoke passed"

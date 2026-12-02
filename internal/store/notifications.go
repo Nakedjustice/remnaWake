@@ -9,6 +9,7 @@ import (
 const (
 	NotificationExpiry  = "expiry"  // pre-expiry reminder; milestone = days before expiry
 	NotificationWinback = "winback" // post-expiry win-back; milestone = days after expiry
+	NotificationTraffic = "traffic" // proactive traffic usage warning (80 / 95%)
 )
 
 // TryMarkNotificationSent atomically claims the right to send one notification,
@@ -39,4 +40,15 @@ func (s *Store) UnmarkNotificationSent(ctx context.Context, remnawaveID int64, k
 		WHERE remnawave_user_id = ? AND kind = ? AND milestone = ? AND expire_at = ?
 	`, remnawaveID, kind, milestone, formatTime(expireAt))
 	return err
+}
+
+// DeleteOldNotifications prunes sent_notifications records older than olderThan.
+func (s *Store) DeleteOldNotifications(ctx context.Context, olderThan time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `
+		DELETE FROM sent_notifications WHERE sent_at < ?
+	`, formatTime(olderThan))
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }

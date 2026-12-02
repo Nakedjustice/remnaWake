@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"log/slog"
+	"runtime/debug"
 	"sync"
 
 	tgbot "github.com/Nakedjustice/remnaWake/internal/telegram"
@@ -46,7 +48,7 @@ func dispatchUpdates(ctx context.Context, updates []tgbot.Update, handle func(co
 	}
 	if len(updates) < 2 {
 		for _, u := range updates {
-			handle(ctx, u)
+			safeHandle(ctx, u, handle)
 		}
 		return
 	}
@@ -66,7 +68,7 @@ func dispatchUpdates(ctx context.Context, updates []tgbot.Update, handle func(co
 			if ctx.Err() != nil {
 				return
 			}
-			handle(ctx, u)
+			safeHandle(ctx, u, handle)
 		}
 		return
 	}
@@ -87,9 +89,25 @@ func dispatchUpdates(ctx context.Context, updates []tgbot.Update, handle func(co
 				if ctx.Err() != nil {
 					return
 				}
-				handle(ctx, u)
+				safeHandle(ctx, u, handle)
 			}
 		}(groups[id])
 	}
 	wg.Wait()
+}
+
+// safeHandle runs one update handler inside a panic boundary so an unexpected
+// crash in a single chat cannot bring down the polling loop or starve other chats.
+func safeHandle(ctx context.Context, u tgbot.Update, handle func(context.Context, tgbot.Update)) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("telegram update handler panicked",
+				"update_id", u.UpdateID,
+				"chat_id", updateChatID(u),
+				"panic", r,
+				"stack", string(debug.Stack()),
+			)
+		}
+	}()
+	handle(ctx, u)
 }

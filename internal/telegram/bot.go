@@ -491,6 +491,14 @@ func (b *Bot) SendInvoice(ctx context.Context, chatID int64, title, description,
 	})
 }
 
+// RefundStarPayment refunds a successful Telegram Stars transaction back to userID.
+func (b *Bot) RefundStarPayment(ctx context.Context, userID int64, telegramPaymentChargeID string) error {
+	return b.postOK(ctx, "refundStarPayment", "refund star payment", map[string]any{
+		"user_id":                    userID,
+		"telegram_payment_charge_id": telegramPaymentChargeID,
+	})
+}
+
 // post posts the JSON payload to the Bot API method at path with the normal
 // (non-polling) client and returns the raw response body; label names the call
 // in errors.

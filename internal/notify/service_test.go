@@ -24,6 +24,7 @@ func (f *fakeSource) GetUsers(_ context.Context) ([]remnawave.User, error) { ret
 type sentNote struct {
 	chatID int64
 	text   string
+	kb     *tgbot.InlineKeyboardMarkup
 }
 
 type fakeSender struct {
@@ -31,22 +32,28 @@ type fakeSender struct {
 	fail int // fail the next N sends
 }
 
-func (f *fakeSender) SendWithKeyboard(_ context.Context, chatID int64, text string, _ *tgbot.InlineKeyboardMarkup) error {
+func (f *fakeSender) SendWithKeyboard(_ context.Context, chatID int64, text string, kb *tgbot.InlineKeyboardMarkup) error {
 	if f.fail > 0 {
 		f.fail--
 		return errors.New("telegram down")
 	}
-	f.sent = append(f.sent, sentNote{chatID: chatID, text: text})
+	f.sent = append(f.sent, sentNote{chatID: chatID, text: text, kb: kb})
 	return nil
 }
 
-type fakePay struct{ remembered []store.NotifiedUser }
+type fakePay struct {
+	remembered    []store.NotifiedUser
+	trafficButton *tgbot.InlineKeyboardMarkup
+}
 
 func (f *fakePay) RememberUser(_ context.Context, u store.NotifiedUser) error {
 	f.remembered = append(f.remembered, u)
 	return nil
 }
 func (f *fakePay) PaymentButton(_ int64) *tgbot.InlineKeyboardMarkup { return nil }
+func (f *fakePay) TrafficExtensionButton(_ context.Context, _ int64) *tgbot.InlineKeyboardMarkup {
+	return f.trafficButton
+}
 
 var runNow = time.Date(2026, 6, 11, 9, 0, 0, 0, time.UTC)
 
@@ -417,5 +424,123 @@ func TestWithinDailyWindow(t *testing.T) {
 	// A window straddling midnight must still match the early-morning side.
 	if !withinDailyWindow(at(0, 9).AddDate(0, 0, 1), msk, 23, 30, time.Hour) {
 		t.Fatal("expected 00:09 to fall in the previous day's 23:30 window")
+	}
+}
+
+func TestRunTrafficAlertsThresholdsDedupAndButton(t *testing.T) {
+	const gb int64 = 1024 * 1024 * 1024
+	farExp := runNow.Add(20 * 24 * time.Hour) // not an expiry milestone
+
+	makeUser := func(id int64, name string, status remnawave.Status, strategy string, limitGB, usedGB, tgID int64) remnawave.User {
+		u := rwUser(id, name, status, farExp, tgID)
+		u.TrafficLimitStrategy = strategy
+		u.TrafficLimitBytes = limitGB * gb
+		u.UserTraffic = remnawave.UserTraffic{UsedTrafficBytes: usedGB * gb}
+		return u
+	}
+
+	users := []remnawave.User{
+		makeUser(1, "warn80", remnawave.StatusActive, "MONTH", 100, 82, 101),
+		makeUser(2, "crit95", remnawave.StatusActive, "MONTH", 100, 96, 102),
+		makeUser(3, "ok70", remnawave.StatusActive, "MONTH", 100, 70, 103),
+		makeUser(4, "unlim", remnawave.StatusActive, "NO_RESET", 0, 500, 104),
+		makeUser(5, "disabled", remnawave.StatusDisabled, "MONTH", 100, 99, 105),
+		makeUser(6, "muted", remnawave.StatusActive, "MONTH", 100, 95, 106),
+	}
+
+	st, err := store.New(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if err := st.SetNotificationPref(context.Background(), 106, store.NotificationExpiry, true); err != nil {
+		t.Fatalf("mute user: %v", err)
+	}
+
+	snd := &fakeSender{}
+	btn := &tgbot.InlineKeyboardMarkup{InlineKeyboard: [][]tgbot.InlineKeyboardButton{{{Text: "Buy", CallbackData: "tex:pay:1"}}}}
+	pay := &fakePay{trafficButton: btn}
+	src := &fakeSource{users: users}
+	svc := NewService(src, snd, pay, st, st, slog.New(slog.NewTextHandler(io.Discard, nil)), false, nil)
+	svc.now = func() time.Time { return runNow }
+
+	if err := svc.Run(context.Background()); err != nil {
+		t.Fatalf("Run 1: %v", err)
+	}
+	if len(snd.sent) != 2 {
+		t.Fatalf("sent = %d (%+v), want 2 (warn80 and crit95)", len(snd.sent), snd.sent)
+	}
+	if snd.sent[0].chatID != 101 || !strings.Contains(snd.sent[0].text, "80%") || snd.sent[0].kb != btn {
+		t.Fatalf("unexpected 80%% alert: %+v", snd.sent[0])
+	}
+	if snd.sent[1].chatID != 102 || !strings.Contains(snd.sent[1].text, "95%") {
+		t.Fatalf("unexpected 95%% alert: %+v", snd.sent[1])
+	}
+	if len(pay.remembered) != 2 {
+		t.Fatalf("remembered = %d, want 2", len(pay.remembered))
+	}
+
+	// Second run in the same MONTH cycle deduplicates both alerts.
+	snd.sent = nil
+	if err := svc.Run(context.Background()); err != nil {
+		t.Fatalf("Run 2: %v", err)
+	}
+	if len(snd.sent) != 0 {
+		t.Fatalf("expected deduplication in same cycle, got %+v", snd.sent)
+	}
+
+	// Next month re-arms MONTH strategy alerts.
+	nextMonth := runNow.AddDate(0, 1, 0)
+	src.users[0].ExpireAt = nextMonth.Add(20 * 24 * time.Hour)
+	src.users[1].ExpireAt = nextMonth.Add(20 * 24 * time.Hour)
+	svc.now = func() time.Time { return nextMonth }
+	if err := svc.Run(context.Background()); err != nil {
+		t.Fatalf("Run next month: %v", err)
+	}
+	if len(snd.sent) != 2 {
+		t.Fatalf("expected re-armed alerts in next month, got %d", len(snd.sent))
+	}
+}
+
+func TestRunTrafficAlertUnmarksOnSendFailure(t *testing.T) {
+	const gb int64 = 1024 * 1024 * 1024
+	u := rwUser(1, "alice", remnawave.StatusActive, runNow.Add(20*24*time.Hour), 101)
+	u.TrafficLimitStrategy = "NO_RESET"
+	u.TrafficLimitBytes = 100 * gb
+	u.UserTraffic = remnawave.UserTraffic{UsedTrafficBytes: 85 * gb}
+
+	svc, snd, _ := newRunService(t, []remnawave.User{u}, nil)
+	snd.fail = 1
+	if err := svc.Run(context.Background()); err != nil {
+		t.Fatalf("Run 1: %v", err)
+	}
+	if len(snd.sent) != 0 {
+		t.Fatalf("expected 0 sent on failure, got %d", len(snd.sent))
+	}
+	if err := svc.Run(context.Background()); err != nil {
+		t.Fatalf("Run 2: %v", err)
+	}
+	if len(snd.sent) != 1 || !strings.Contains(snd.sent[0].text, "80%") {
+		t.Fatalf("expected retry delivery on Run 2, got %+v", snd.sent)
+	}
+}
+
+func TestRunUsesConfiguredExpiryDays(t *testing.T) {
+	// runNow is 2026-06-11 09:00 UTC. Day 10 matches custom [10 2], while
+	// default milestone day 7 should be ignored when custom days are set.
+	exp10 := runNow.Add(10 * 24 * time.Hour)
+	exp7 := runNow.Add(7 * 24 * time.Hour)
+	users := []remnawave.User{
+		rwUser(1, "ten", remnawave.StatusActive, exp10, 101),
+		rwUser(2, "seven", remnawave.StatusActive, exp7, 102),
+	}
+	svc, snd, _ := newRunService(t, users, nil)
+	svc.SetExpiryDays([]int{10, 2})
+
+	if err := svc.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(snd.sent) != 1 || snd.sent[0].chatID != 101 {
+		t.Fatalf("expected notification only for 10-day user, got %+v", snd.sent)
 	}
 }

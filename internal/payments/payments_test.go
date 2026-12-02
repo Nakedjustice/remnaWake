@@ -44,6 +44,10 @@ type sentInvoice struct {
 	Prices  []tg.LabeledPrice
 	MsgID   int64
 }
+type starRefund struct {
+	UserID   int64
+	ChargeID string
+}
 type fakeBot struct {
 	sent              []sentMsg
 	photos            []sentPhoto
@@ -53,6 +57,8 @@ type fakeBot struct {
 	invoices          []sentInvoice
 	invoiceLinks      []sentInvoice
 	precheckoutAck    []bool
+	refunds           []starRefund
+	refundErr         error
 	msgIDSeq          int64
 	photoUploads      int
 	documentUploads   int
@@ -198,6 +204,15 @@ func (f *fakeBot) AnswerPreCheckoutQuery(_ context.Context, _ string, ok bool, _
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.precheckoutAck = append(f.precheckoutAck, ok)
+	return nil
+}
+func (f *fakeBot) RefundStarPayment(_ context.Context, userID int64, chargeID string) error {
+	if f.refundErr != nil {
+		return f.refundErr
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refunds = append(f.refunds, starRefund{UserID: userID, ChargeID: chargeID})
 	return nil
 }
 

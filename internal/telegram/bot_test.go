@@ -363,3 +363,30 @@ func TestLongPollSurvivesAShortHTTPTimeout(t *testing.T) {
 		t.Fatal("send should still honour the configured HTTP timeout")
 	}
 }
+
+func TestRefundStarPayment(t *testing.T) {
+	var gotPath string
+	var body map[string]any
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+	}))
+	defer srv.Close()
+
+	b := NewBot("token", "", time.Second)
+	b.apiBase = srv.URL
+
+	if err := b.RefundStarPayment(context.Background(), 555, "charge-xyz"); err != nil {
+		t.Fatalf("RefundStarPayment: %v", err)
+	}
+	if gotPath != "/refundStarPayment" {
+		t.Fatalf("path = %q, want /refundStarPayment", gotPath)
+	}
+	if body["user_id"].(float64) != 555 || body["telegram_payment_charge_id"] != "charge-xyz" {
+		t.Fatalf("body = %v", body)
+	}
+}

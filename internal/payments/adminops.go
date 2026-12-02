@@ -55,6 +55,11 @@ type PlanChangePreview struct {
 // chat. Shared by the bot callback and the mini app admin API; it sends no
 // chat messages itself so each transport keeps its own notifications.
 func (s *Service) confirmPaymentRequest(ctx context.Context, reqID int64) (*store.PaymentRequest, time.Time, error) {
+	if !s.beginConfirmRequest(reqID) {
+		return nil, time.Time{}, ErrRequestResolved
+	}
+	defer s.endConfirmRequest(reqID)
+
 	req, err := s.store.GetPaymentRequest(ctx, reqID)
 	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("get payment request: %w", err)
@@ -71,6 +76,17 @@ func (s *Service) confirmPaymentRequest(ctx context.Context, reqID int64) (*stor
 			return req, time.Time{}, err
 		}
 		return req, expiresAt, nil
+	}
+
+	// Best-effort refresh of the user's live expiry so a bonus or manual
+	// extension granted while the request was pending is not overwritten.
+	if s.finder != nil && req.Username != "" {
+		live, err := s.finder.FindByUsername(ctx, req.Username)
+		if err != nil {
+			s.logger.Warn("confirm: live expiry lookup failed, using request snapshot", "user_id", req.RemnawaveID, "err", err.Error())
+		} else if live != nil && live.RemnawaveID == req.RemnawaveID && !live.ExpireAt.IsZero() {
+			req.ExpireAt = live.ExpireAt
+		}
 	}
 
 	plan, planErr := s.getPlan(ctx, req.Plan)
@@ -133,12 +149,17 @@ func (s *Service) confirmPaymentRequest(ctx context.Context, reqID int64) (*stor
 		}
 	}
 
-	if _, err := s.store.ConfirmPaymentRequest(ctx, reqID, s.now()); err != nil {
+	ok, err := s.store.ConfirmPaymentRequest(ctx, reqID, s.now())
+	if err != nil {
 		s.logger.Error("mark confirmed failed", "user_id", req.RemnawaveID, "req_id", reqID, "err", err.Error())
 		// The subscription IS extended; clear the buttons anyway so a second tap
 		// cannot extend it again, and report the inconsistency to the caller.
 		s.clearPayButtons(ctx, reqID)
 		return req, newExpireAt, fmt.Errorf("%w: %v", ErrConfirmedNotMarked, err)
+	}
+	if !ok {
+		s.clearPayButtons(ctx, reqID)
+		return req, time.Time{}, ErrRequestResolved
 	}
 	s.clearPayButtons(ctx, reqID)
 	if pendingReferral != nil {
