@@ -2,7 +2,23 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="color-scheme" content="light dark">
+<script>
+(function () {
+  var saved = null;
+  try { saved = localStorage.getItem('remnawake_theme'); } catch (e) {}
+  var meta = document.querySelector('meta[name="color-scheme"]');
+  if (saved === 'light' || saved === 'dark') {
+    document.documentElement.dataset.theme = saved;
+    if (meta) meta.content = saved;
+  } else {
+    var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    if (meta) meta.content = 'light dark';
+  }
+})();
+</script>
 <title>Личный кабинет</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
@@ -20,124 +36,239 @@
     src:url('fonts/onest-latin.woff2') format('woff2');
     unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
 
-  :root {
-    /* Brand accent + status tones stay constant across themes (per the design). */
-    --accent: #7C5CFF;
-    --accent-soft: rgba(124, 92, 255, 0.15);
-    --accent-bd: rgba(124, 92, 255, 0.45);
-    --accent-text: #ffffff;
-    --tone-active: #34C759;
-    --tone-expiring: #FF9F0A;
-    --tone-expired: #FF453A;
-    /* The supplied design intentionally uses one dark branded palette. */
-    --bg: #0d0f13;
-    --surface: #15171d;
-    --surface-2: #1a1d24;
-    --text: #f3f4f7;
-    --hint: #8b92a0;
+  /* ---- Adaptive Telegram Wallet Design Tokens ---- */
+  :root,
+  :root[data-theme="light"] {
+    color-scheme: light dark;
+    --bg: #F2F3F7;
+    --surface: #FFFFFF;
+    --surface-2: #ECEFF4;
+    --surface-3: #E2E6EE;
+    --input-bg: #F6F7FA;
+    --text: #111827;
+    --hint: #64748B;
+    --accent: #0070EB;
+    --accent-soft: rgba(0, 112, 235, 0.10);
+    --accent-bd: rgba(0, 112, 235, 0.28);
+    --accent-text: #FFFFFF;
     --link: var(--accent);
-    --border: rgba(255, 255, 255, 0.07);
-    --track: rgba(255, 255, 255, 0.09);
-    /* Per-status tone, set on the profile card; defaults to accent. */
+    --border: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.14);
+    --divider: rgba(15, 23, 42, 0.07);
+    --track: rgba(15, 23, 42, 0.09);
+    --tone-active: #12873E;
+    --tone-expiring: #B46900;
+    --tone-expired: #D92D20;
+    --tint-active: rgba(18, 135, 62, 0.11);
+    --tint-expired: rgba(217, 45, 32, 0.11);
+    --tint-pending: rgba(217, 130, 0, 0.12);
+    --tint-pending-text: #9A5800;
     --tone: var(--accent);
     --tone-soft: var(--accent-soft);
-    /* Semantic tint backgrounds + accent glow — named as tokens so a scoped
-       theme (e.g. the admin Neon Tokyo recolor) can re-point them in one place. */
-    --tint-active: rgba(52, 199, 89, 0.13);
-    --tint-expired: rgba(255, 69, 58, 0.13);
-    --tint-pending: rgba(255, 184, 0, 0.13);
-    --tint-pending-text: #d99b00;
-    --shadow-accent: 0 8px 18px rgba(124, 92, 255, 0.18);
+    --ico-blue: #0070EB;
+    --ico-blue-bg: rgba(0, 112, 235, 0.11);
+    --ico-green: #12873E;
+    --ico-green-bg: rgba(18, 135, 62, 0.11);
+    --ico-amber: #C47100;
+    --ico-amber-bg: rgba(217, 130, 0, 0.12);
+    --ico-purple: #7048E8;
+    --ico-purple-bg: rgba(112, 72, 232, 0.11);
+    --ico-rose: #D92D4E;
+    --ico-rose-bg: rgba(217, 45, 78, 0.11);
+    --ico-teal: #0B8B82;
+    --ico-teal-bg: rgba(11, 139, 130, 0.11);
+    --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.035);
+    --shadow-accent: 0 6px 18px rgba(0, 112, 235, 0.24);
+    --dock-bg: rgba(255, 255, 255, 0.86);
+    --dock-border: rgba(15, 23, 42, 0.09);
+    --dock-shadow: 0 10px 30px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --sk-base: rgba(15, 23, 42, 0.07);
+    --sk-shine: rgba(255, 255, 255, 0.72);
+    --drawer-backdrop: rgba(15, 23, 42, 0.36);
+    --grabber: rgba(15, 23, 42, 0.18);
   }
-  * { box-sizing: border-box; }
-  html, body { background: var(--bg); }
+  :root[data-theme="light"] { color-scheme: light; }
 
-  /* ---- Neon Tokyo (admin workspace) ----
-     A scoped recolor added to <body> while the admin panel is open: a deep
-     midnight-indigo base with neon magenta + cyan accents. Tokens are the only
-     switch — every .admin-* element inherits it, the markup is unchanged. */
-  .theme-neon-tokyo {
-    --bg: #0a0b18;
-    --surface: #14162e;
-    --surface-2: #1b1f3d;
-    --text: #eaf0ff;
-    --hint: #8b93c7;
-    --border: rgba(150, 170, 255, 0.13);
-    --track: rgba(150, 170, 255, 0.15);
-    --accent: #ff3d9a;
-    --accent-soft: rgba(255, 61, 154, 0.16);
-    --accent-bd: rgba(255, 61, 154, 0.5);
-    --accent-text: #ffffff;
-    --neon-cyan: #2bf5ff;
-    --tone-active: #2bf5c8;
-    --tone-expiring: #ffd23d;
-    --tone-expired: #ff4d6d;
-    --tint-active: rgba(43, 245, 200, 0.14);
-    --tint-expired: rgba(255, 77, 109, 0.14);
-    --tint-pending: rgba(255, 210, 61, 0.14);
-    --tint-pending-text: #ffd23d;
-    --shadow-accent: 0 6px 22px rgba(255, 61, 154, 0.42);
-    --tone: var(--accent);
-    --tone-soft: var(--accent-soft);
-    --link: var(--accent);
-    --app-bg:
-      radial-gradient(105% 70% at 6% -8%, rgba(255, 61, 154, 0.22), transparent 55%),
-      radial-gradient(100% 68% at 100% -4%, rgba(43, 245, 255, 0.16), transparent 55%),
-      radial-gradient(130% 95% at 50% 112%, rgba(124, 92, 255, 0.16), transparent 62%),
-      var(--bg);
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0F1115;
+      --surface: #181B22;
+      --surface-2: #222631;
+      --surface-3: #2B303E;
+      --input-bg: #1F232D;
+      --text: #F4F6FA;
+      --hint: #8E97A8;
+      --accent: #3898FF;
+      --accent-soft: rgba(56, 152, 255, 0.16);
+      --accent-bd: rgba(56, 152, 255, 0.38);
+      --accent-text: #FFFFFF;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --divider: rgba(255, 255, 255, 0.07);
+      --track: rgba(255, 255, 255, 0.10);
+      --tone-active: #32D74B;
+      --tone-expiring: #FFAD1F;
+      --tone-expired: #FF5750;
+      --tint-active: rgba(50, 215, 75, 0.15);
+      --tint-expired: rgba(255, 87, 80, 0.15);
+      --tint-pending: rgba(255, 173, 31, 0.15);
+      --tint-pending-text: #FFC24B;
+      --ico-blue: #4CA6FF;
+      --ico-blue-bg: rgba(76, 166, 255, 0.16);
+      --ico-green: #32D74B;
+      --ico-green-bg: rgba(50, 215, 75, 0.15);
+      --ico-amber: #FFAD1F;
+      --ico-amber-bg: rgba(255, 173, 31, 0.15);
+      --ico-purple: #A78BFA;
+      --ico-purple-bg: rgba(167, 139, 250, 0.16);
+      --ico-rose: #FB7185;
+      --ico-rose-bg: rgba(251, 113, 133, 0.16);
+      --ico-teal: #2DD4BF;
+      --ico-teal-bg: rgba(45, 212, 191, 0.15);
+      --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 6px 20px rgba(0, 0, 0, 0.22);
+      --shadow-accent: 0 8px 22px rgba(56, 152, 255, 0.28);
+      --dock-bg: rgba(24, 27, 34, 0.82);
+      --dock-border: rgba(255, 255, 255, 0.10);
+      --dock-shadow: 0 14px 36px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      --sk-base: rgba(255, 255, 255, 0.08);
+      --sk-shine: rgba(255, 255, 255, 0.14);
+      --drawer-backdrop: rgba(0, 0, 0, 0.58);
+      --grabber: rgba(255, 255, 255, 0.22);
+    }
   }
-  body.theme-neon-tokyo { background: var(--app-bg); background-attachment: fixed; }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0F1115;
+    --surface: #181B22;
+    --surface-2: #222631;
+    --surface-3: #2B303E;
+    --input-bg: #1F232D;
+    --text: #F4F6FA;
+    --hint: #8E97A8;
+    --accent: #3898FF;
+    --accent-soft: rgba(56, 152, 255, 0.16);
+    --accent-bd: rgba(56, 152, 255, 0.38);
+    --accent-text: #FFFFFF;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --divider: rgba(255, 255, 255, 0.07);
+    --track: rgba(255, 255, 255, 0.10);
+    --tone-active: #32D74B;
+    --tone-expiring: #FFAD1F;
+    --tone-expired: #FF5750;
+    --tint-active: rgba(50, 215, 75, 0.15);
+    --tint-expired: rgba(255, 87, 80, 0.15);
+    --tint-pending: rgba(255, 173, 31, 0.15);
+    --tint-pending-text: #FFC24B;
+    --ico-blue: #4CA6FF;
+    --ico-blue-bg: rgba(76, 166, 255, 0.16);
+    --ico-green: #32D74B;
+    --ico-green-bg: rgba(50, 215, 75, 0.15);
+    --ico-amber: #FFAD1F;
+    --ico-amber-bg: rgba(255, 173, 31, 0.15);
+    --ico-purple: #A78BFA;
+    --ico-purple-bg: rgba(167, 139, 250, 0.16);
+    --ico-rose: #FB7185;
+    --ico-rose-bg: rgba(251, 113, 133, 0.16);
+    --ico-teal: #2DD4BF;
+    --ico-teal-bg: rgba(45, 212, 191, 0.15);
+    --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 6px 20px rgba(0, 0, 0, 0.22);
+    --shadow-accent: 0 8px 22px rgba(56, 152, 255, 0.28);
+    --dock-bg: rgba(24, 27, 34, 0.82);
+    --dock-border: rgba(255, 255, 255, 0.10);
+    --dock-shadow: 0 14px 36px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --sk-base: rgba(255, 255, 255, 0.08);
+    --sk-shine: rgba(255, 255, 255, 0.14);
+    --drawer-backdrop: rgba(0, 0, 0, 0.58);
+    --grabber: rgba(255, 255, 255, 0.22);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { accent-color: var(--accent); }
+  html, body { background: var(--bg); transition: background-color .2s ease, color .2s ease; }
+
   body {
     margin: 0;
-    width: 100%; max-width: 460px; min-height: 100vh; margin-inline: auto;
-    padding: calc(12px + env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom));
+    width: 100%; max-width: 460px; min-height: 100vh; min-height: 100dvh; margin-inline: auto;
+    padding: calc(10px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));
     font-family: 'Onest', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     color: var(--text);
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
-  /* ---- Header / top bar ---- */
-  #topbar { margin: 2px 2px 16px; }
-  .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--hint); }
-  h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; margin: 4px 0 0; }
-  .seg { display: inline-flex; background: var(--track); border-radius: 999px; padding: 3px; gap: 2px; flex-shrink: 0; }
+  /* ---- Header / top chrome (Wallet compact chrome) ---- */
+  #topbar { margin: 0 0 14px; }
+  .topbar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .topbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .mode-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font-size: 13px; font-weight: 700;
+    cursor: pointer; margin: 0; width: auto; box-shadow: var(--shadow-card);
+  }
+  .mode-pill svg { width: 15px; height: 15px; flex: none; }
+  .mode-pill.admin-tag { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-bd); box-shadow: none; }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+  .icon-btn {
+    display: grid; place-items: center; width: 38px; height: 38px; margin: 0; padding: 0;
+    border-radius: 50%; cursor: pointer; box-shadow: var(--shadow-card);
+    background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  }
+  .icon-btn:active:not(:disabled) { transform: scale(0.93); background: var(--surface-2); }
+  .icon-btn.accent { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-bd); box-shadow: none; }
+  .icon-btn svg { width: 18px; height: 18px; }
+  .brand { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 12px 2px 0; }
+  .brand[hidden] { display: none; }
+  .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--hint); }
+  h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.025em; margin: 0; }
+
+  .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px; flex-shrink: 0; }
   .seg-btn {
     width: auto; margin: 0; border: 0; cursor: pointer;
-    padding: 6px 13px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    padding: 5px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
     background: transparent; color: var(--hint); font-family: inherit;
     box-shadow: none;
-    transition: transform .18s cubic-bezier(.2,.8,.2,1), background-color .18s, color .18s, box-shadow .18s;
+    transition: transform .16s cubic-bezier(.2,.8,.2,1), background-color .16s, color .16s, box-shadow .16s;
   }
-  .seg-btn.active { background: var(--bg); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); transform: translateY(-1px); }
+  .seg-btn.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14); }
+  .theme-seg { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; border-radius: 14px; }
+  .theme-seg .seg-btn { padding: 9px 8px; border-radius: 10px; font-size: 13px; text-align: center; }
 
   /* ---- Cards ---- */
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px 16px; margin-bottom: 12px; }
-  .card h2 { font-size: 16px; font-weight: 800; margin: 0 0 12px; letter-spacing: -0.01em; }
-  .hint { color: var(--hint); font-size: 13px; line-height: 1.5; margin-top: 8px; }
-  .section-title { font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--hint); margin: 18px 6px 8px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+    padding: 16px; margin-bottom: 12px; box-shadow: var(--shadow-card);
+  }
+  .card h2 { font-size: 16px; font-weight: 800; margin: 0 0 10px; letter-spacing: -0.015em; }
+  .hint { color: var(--hint); font-size: 13px; line-height: 1.5; margin-top: 6px; }
+  .section-title { font-size: 12px; font-weight: 750; letter-spacing: 0.05em; text-transform: uppercase; color: var(--hint); margin: 18px 8px 8px; }
 
-  .row { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; font-size: 15px; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 9px 0; font-size: 14.5px; border-top: 1px solid var(--divider); }
+  .card > .row:first-of-type, .card > h2 + .row { border-top: 0; }
   .row .k { color: var(--hint); flex-shrink: 0; }
-  .row .v { text-align: right; word-break: break-word; font-weight: 600; }
+  .row .v { text-align: right; word-break: break-word; font-weight: 650; font-variant-numeric: tabular-nums; }
   /* Rows whose value is an editable field stack the label above a full-width
      input, so a long label (e.g. the trial traffic/device limits) can't squeeze
      the field off the right edge on slim displays. */
-  .row.input-row { flex-direction: column; align-items: stretch; gap: 0; }
-  .row.input-row .k { white-space: normal; }
+  .row.input-row { flex-direction: column; align-items: stretch; gap: 0; border-top: 0; padding: 6px 0; }
+  .row.input-row .k { white-space: normal; font-size: 12.5px; font-weight: 700; }
   .badge { font-weight: 700; }
 
   /* ---- Buttons ---- */
   button {
     position: relative; display: block; width: 100%; border: 0; border-radius: 14px;
-    padding: 13px 14px; margin-top: 10px; font-size: 15px; font-weight: 700;
+    padding: 13px 16px; margin-top: 10px; font-size: 15px; font-weight: 700;
     background: var(--accent); color: var(--accent-text); cursor: pointer;
     font-family: inherit;
     box-shadow: var(--shadow-accent);
     transition: transform .14s cubic-bezier(.2,.8,.2,1), filter .14s, opacity .15s, box-shadow .15s, background-color .15s, border-color .15s;
   }
-  button:active:not(:disabled) { transform: translateY(1px) scale(.985); filter: brightness(0.96); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.22); }
+  button:active:not(:disabled) { transform: scale(.982); filter: brightness(0.95); }
   button.secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); box-shadow: none; }
-  button:disabled { opacity: .55; cursor: default; box-shadow: none; transform: none; }
+  button.secondary:active:not(:disabled) { background: var(--surface-3); filter: none; }
+  button:disabled { opacity: .52; cursor: default; box-shadow: none; transform: none; }
   button.is-loading { color: transparent !important; pointer-events: none; }
   button.is-loading::after {
     content: ""; position: absolute; left: 50%; top: 50%; width: 18px; height: 18px;
@@ -146,162 +277,190 @@
   }
   button.secondary.is-loading::after { color: var(--text); }
 
-  .btn-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .btn-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .btn-grid button { flex: 1 1 calc(50% - 4px); width: auto; margin-top: 0; }
 
-  /* ---- Pills (top-of-screen quick actions) ---- */
-  .pill-row { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-bottom: 14px; }
-  .pill {
-    display: inline-flex; align-items: center; gap: 7px; width: auto; margin: 0;
-    padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; cursor: pointer;
-    background: var(--surface-2); color: var(--text); border: 1px solid var(--border); box-shadow: none;
-  }
-  .pill.accent { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-bd); }
-  .pill svg { width: 15px; height: 15px; }
+  /* ---- Wallet Profile Hero & Quick Actions ---- */
+  .profile-select-wrap { margin-bottom: 12px; }
+  .profile-select-wrap label { display: block; color: var(--hint); font-size: 12px; font-weight: 700; margin: 0 4px 5px; }
+  .profile-select-wrap select { margin: 0; background: var(--surface); box-shadow: var(--shadow-card); }
 
-  /* ---- Profile dashboard ---- */
-  /* Glow tint/ring/halo follow --tone (subscription status), set on the card
-     in renderProfile. color-mix gives the surface a faint status-colored wash. */
   .profile-card {
-    --glow-halo: 0 0 24px -8px color-mix(in srgb, var(--tone) 50%, transparent);
-    --glow-ring: color-mix(in srgb, var(--tone) 30%, transparent);
-    --glow-tint: radial-gradient(115% 90% at 0% 0%, color-mix(in srgb, var(--tone) 15%, transparent), transparent 52%);
-    background: var(--glow-tint), var(--surface);
-    border: 1px solid var(--glow-ring);
-    border-radius: 18px; padding: 16px; box-shadow: var(--glow-halo);
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 24px; padding: 18px 16px 16px; margin-bottom: 12px;
+    box-shadow: var(--shadow-card);
   }
-  .stat-bar { height: 5px; margin-top: 8px; border-radius: 999px; background: var(--track); overflow: hidden; }
-  .stat-bar-fill { height: 100%; border-radius: inherit; background: var(--tone); }
-  .profile-select-wrap { margin-bottom: 14px; }
-  .profile-select-wrap label { display: block; color: var(--hint); font-size: 12px; font-weight: 700; margin: 0 2px 5px; }
-  .profile-select-wrap select { margin: 0; }
-  .profile-head { display: flex; flex-direction: row; align-items: center; gap: 14px; padding: 0; }
-  .avatar { width: 58px; height: 58px; border-radius: 18px; background: var(--accent-soft);
-    border: 1.5px solid var(--accent-bd); display: flex; align-items: center; justify-content: center;
-    font-size: 21px; font-weight: 800; color: var(--accent); position: relative; flex: none; }
-  .profile-identity { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .profile-name { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
-  .status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
-    background: var(--tone-soft); color: var(--tone); font-size: 12.5px; font-weight: 700; }
-  .status-pill .pdot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
+  .profile-head { display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 0; }
+  .avatar {
+    width: 48px; height: 48px; border-radius: 50%; background: var(--accent-soft);
+    border: 1px solid var(--accent-bd); display: flex; align-items: center; justify-content: center;
+    font-size: 17px; font-weight: 800; color: var(--accent); position: relative; flex: none;
+  }
+  .profile-identity { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+  .profile-name { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .profile-sub { font-size: 12.5px; color: var(--hint); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
+    background: var(--tone-soft); color: var(--tone); font-size: 12px; font-weight: 750; flex: none;
+  }
+  .status-pill .pdot { width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
 
-  .validity { display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    margin-top: 14px; padding: 16px 18px; border-radius: 22px;
-    background: linear-gradient(135deg, var(--accent-soft), rgba(255,255,255,0.02)); border: 1px solid var(--accent-bd);
-    box-shadow: var(--glow-halo); }
-  .validity-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .validity-label { color: #9aa0ab; font-size: 12.5px; font-weight: 600; }
-  .validity-date { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
-  .validity-note { color: var(--tone); font-size: 12.5px; font-weight: 700; }
-  .days-ring { width: 66px; height: 66px; border-radius: 50%; flex: none;
+  /* Wallet Hero Balance Block (Subscription remaining time front and center) */
+  .validity {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    margin-top: 16px; padding: 16px; border-radius: 18px;
+    background: linear-gradient(145deg, color-mix(in srgb, var(--tone) 9%, var(--surface-2)), var(--surface-2));
+    border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--border));
+  }
+  .validity-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .validity-label { color: var(--hint); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+  .validity-date { font-size: 24px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .validity-note { color: var(--tone); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .days-ring {
+    width: 64px; height: 64px; border-radius: 50%; flex: none;
     display: flex; align-items: center; justify-content: center;
-    background: conic-gradient(var(--tone) var(--ring-deg, 0deg), var(--track) 0deg); }
-  .days-ring-inner { width: 50px; height: 50px; border-radius: 50%; background: var(--bg);
-    display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .days-ring .days-num { font-size: 18px; font-weight: 800; line-height: 1; }
-  .days-ring .days-word { color: var(--hint); font-size: 9px; font-weight: 600; }
+    background: conic-gradient(var(--tone) var(--ring-deg, 0deg), var(--track) 0deg);
+  }
+  .days-ring-inner {
+    width: 50px; height: 50px; border-radius: 50%; background: var(--surface);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+  .days-ring .days-num { font-size: 17px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .days-ring .days-word { color: var(--hint); font-size: 9.5px; font-weight: 700; margin-top: 1px; }
 
-  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
-  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 14px 15px; }
-  .stat .lbl { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--hint); }
-  .stat .val { font-size: 16px; font-weight: 800; margin-top: 3px; word-break: break-word; }
-  .traffic-card { margin-top: 14px; padding: 15px 16px; border-radius: 18px; background: var(--surface); border: 1px solid var(--border); }
-  .traffic-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-  .traffic-label { color: var(--hint); font-size: 13px; font-weight: 600; }
-  .traffic-value { font-size: 14px; font-weight: 700; text-align: right; }
-  .traffic-track { height: 8px; margin-top: 10px; border-radius: 999px; background: var(--track); overflow: hidden; }
-  .traffic-fill { height: 100%; border-radius: inherit; background: var(--accent); }
+  /* Telegram Wallet circular quick actions row */
+  .wallet-actions {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+    margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--divider);
+  }
+  .wallet-action {
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+    width: 100%; margin: 0; padding: 6px 2px; border: 0; border-radius: 14px;
+    background: transparent; color: var(--text); box-shadow: none; cursor: pointer;
+  }
+  .wallet-action:active:not(:disabled) { transform: scale(0.94); filter: none; }
+  .wallet-action-circle {
+    width: 48px; height: 48px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--accent-soft); color: var(--accent);
+    transition: background-color .16s, color .16s, transform .16s;
+  }
+  .wallet-action.primary .wallet-action-circle { background: var(--accent); color: var(--accent-text); box-shadow: var(--shadow-accent); }
+  .wallet-action.is-done .wallet-action-circle { background: var(--tint-active); color: var(--tone-active); }
+  .wallet-action-circle svg { width: 20px; height: 20px; }
+  .wallet-action-label { font-size: 11.5px; font-weight: 700; color: var(--text); line-height: 1.15; text-align: center; }
 
-  .copy-link { display: flex; align-items: center; justify-content: center; gap: 9px; border-radius: 999px;
-    margin-top: 18px; border: 1.5px solid var(--accent-bd); background: var(--accent-soft); color: var(--accent); }
-  .copy-link svg, .profile-actions svg { width: 17px; height: 17px; flex: none; }
-  .profile-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0 0 12px; }
-  .profile-actions button { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; border-radius: 999px; }
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .stat {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+    padding: 14px 15px; box-shadow: var(--shadow-card);
+  }
+  .stat .lbl { font-size: 11.5px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: var(--hint); }
+  .stat .val { font-size: 16px; font-weight: 800; margin-top: 4px; word-break: break-word; font-variant-numeric: tabular-nums; }
+  .stat-bar { height: 5px; margin-top: 9px; border-radius: 999px; background: var(--track); overflow: hidden; }
+  .stat-bar-fill { height: 100%; border-radius: inherit; background: var(--tone); transition: width .3s ease; }
+
+  .copy-link {
+    display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 14px;
+    margin-top: 14px; border: 1px solid var(--accent-bd); background: var(--accent-soft); color: var(--accent); box-shadow: none;
+  }
+  .copy-link svg { width: 17px; height: 17px; flex: none; }
 
   .sub-link {
     display: block; font-size: 13px; color: var(--link); word-break: break-all;
-    margin: 14px 0 2px; text-decoration: none; background: var(--surface-2);
+    margin: 12px 0 2px; text-decoration: none; background: var(--surface-2);
     border: 1px solid var(--border); border-radius: 12px; padding: 11px 12px;
   }
 
   /* ---- Tariff tiles ---- */
   .tariffs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .tariffs button {
-    flex: 1 1 calc(50% - 4px); width: auto; margin-top: 0; padding: 14px 10px;
+    flex: 1 1 calc(50% - 4px); width: auto; margin-top: 0; padding: 14px 12px;
     background: var(--surface-2); color: var(--text); border: 1.5px solid var(--border);
     border-radius: 16px; text-align: left; font-weight: 700; box-shadow: none;
   }
-  .tariffs button.selected { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
-  .renew-context { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 8px 0 14px; padding: 12px;
+  .tariffs button.selected { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .renew-context { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 8px 0 14px; padding: 12px 14px;
     border: 1px solid var(--border); border-radius: 15px; background: var(--surface-2); }
-  .renew-context .label { color: var(--hint); font-size: 12px; font-weight: 700; }
-  .renew-context .value { font-weight: 800; text-align: right; }
-  .payment-step { margin-top: 12px; padding: 13px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); }
+  .renew-context .label { color: var(--hint); font-size: 12.5px; font-weight: 650; }
+  .renew-context .value { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+  .payment-step { margin-top: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); }
   .payment-step-title { font-size: 14px; font-weight: 800; }
   .payment-step .hint { margin-top: 4px; }
   .payment-step .tariffs { margin-top: 10px; }
 
   /* ---- Toggle switches ---- */
   .toggle-item { display: flex; align-items: center; justify-content: space-between; gap: 14px;
-    padding: 12px 0; border-top: 1px solid var(--border); }
+    padding: 12px 0; border-top: 1px solid var(--divider); }
   .toggle-item:first-of-type { border-top: 0; }
   .toggle-item .ti-text { min-width: 0; }
   .toggle-item .ti-label { font-size: 15px; font-weight: 700; }
-  .toggle-item .ti-desc { font-size: 12.5px; color: var(--hint); margin-top: 3px; line-height: 1.45; }
-  .switch { width: 46px; height: 28px; border-radius: 999px; padding: 3px; display: flex; align-items: center;
+  .toggle-item .ti-desc { font-size: 12.5px; color: var(--hint); margin-top: 2px; line-height: 1.4; }
+  .switch {
+    width: 48px; height: 28px; border-radius: 999px; padding: 3px; display: flex; align-items: center;
     cursor: pointer; flex: none; justify-content: flex-start; background: var(--track); border: 0; margin: 0; box-shadow: none;
-    transition: background-color .22s ease, transform .14s cubic-bezier(.2,.8,.2,1); }
-  .switch.on { background: var(--accent); }
-  .switch .knob { width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-    transform: translateX(0); transition: transform .22s cubic-bezier(.2,.8,.2,1); }
-  .switch.on .knob { transform: translateX(18px); }
+    transition: background-color .2s ease;
+  }
+  .switch.on { background: var(--tone-active); }
+  .switch .knob {
+    width: 22px; height: 22px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.22);
+    transform: translateX(0); transition: transform .22s cubic-bezier(.2,.8,.2,1);
+  }
+  .switch.on .knob { transform: translateX(20px); }
 
   /* ---- Back bar ---- */
-  .backbar { display: flex; align-items: center; gap: 6px; margin: 0 0 14px; }
-  .back-chip { display: inline-flex; align-items: center; gap: 4px; width: auto; margin: 0; padding: 8px 14px 8px 11px;
-    border-radius: 999px; font-size: 14px; font-weight: 700; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
-  .back-chip svg { width: 16px; height: 16px; }
+  .backbar { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+  .back-chip {
+    display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin: 0; padding: 0;
+    border-radius: 50%; font-size: 14px; font-weight: 700; flex: none;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: var(--shadow-card);
+  }
+  .back-chip svg { width: 18px; height: 18px; }
 
   /* ---- Requisites ---- */
   pre.requisites { white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 14px;
-    background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin: 8px 0 0; line-height: 1.5; }
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin: 8px 0 0; line-height: 1.5; }
 
   /* ---- Support chat ---- */
   .chat { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow-y: auto; padding: 4px 2px; }
-  .bubble { max-width: 82%; padding: 9px 12px; border-radius: 16px; font-size: 14px; word-break: break-word; white-space: pre-wrap; line-height: 1.45; }
-  .bubble.from-user { align-self: flex-end; background: var(--accent); color: var(--accent-text); }
-  .bubble.from-admin { align-self: flex-start; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
-  .bubble .meta { display: block; font-size: 11px; opacity: .7; margin-top: 4px; }
+  .bubble { max-width: 82%; padding: 10px 13px; border-radius: 18px; font-size: 14px; word-break: break-word; white-space: pre-wrap; line-height: 1.45; }
+  .bubble.from-user { align-self: flex-end; background: var(--accent); color: var(--accent-text); border-bottom-right-radius: 6px; }
+  .bubble.from-admin { align-self: flex-start; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-bottom-left-radius: 6px; }
+  .bubble .meta { display: block; font-size: 11px; opacity: .72; margin-top: 4px; }
   .conv { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .conv .badge { background: var(--accent); color: var(--accent-text); border-radius: 999px; padding: 1px 9px; font-size: 12px; }
+  .conv .badge { background: var(--accent); color: var(--accent-text); border-radius: 999px; padding: 2px 9px; font-size: 12px; }
 
-  #status { text-align: center; color: var(--hint); padding: 40px 8px; font-size: 15px; }
+  /* ---- Loading / Skeletons ---- */
+  #status { text-align: center; color: var(--hint); padding: 48px 12px; font-size: 15px; font-weight: 600; }
   .skeleton-stack { display: grid; gap: 12px; padding-bottom: 8px; }
-  .skeleton-card { padding: 16px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
-  .sk { position: relative; overflow: hidden; border-radius: 999px; background: rgba(255,255,255,.08); }
+  .skeleton-card { padding: 16px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-card); }
+  .sk { position: relative; overflow: hidden; border-radius: 999px; background: var(--sk-base); }
   .sk::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,.12), transparent); animation: shimmer 1.15s infinite; }
-  .sk-line { height: 13px; margin-top: 10px; }
+    background: linear-gradient(90deg, transparent, var(--sk-shine), transparent); animation: shimmer 1.15s infinite; }
+  .sk-line { height: 12px; margin-top: 10px; }
   .sk-line:first-child { margin-top: 0; }
-  .sk-title { width: 56%; height: 18px; }
+  .sk-title { width: 54%; height: 18px; }
   .sk-short { width: 34%; }
   .sk-wide { width: 100%; }
-  .sk-avatar { width: 58px; height: 58px; border-radius: 18px; flex: none; }
-  .sk-row { display: flex; align-items: center; gap: 14px; }
+  .sk-avatar { width: 48px; height: 48px; border-radius: 50%; flex: none; }
+  .sk-row { display: flex; align-items: center; gap: 12px; }
   .sk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
-  .sk-tile { height: 78px; border-radius: 16px; }
+  .sk-tile { height: 74px; border-radius: 16px; }
 
+  /* ---- Form inputs ---- */
   input, textarea, select {
-    width: 100%; border: 1px solid var(--border); border-radius: 12px; padding: 12px;
-    margin-top: 8px; font-size: 15px; font-family: inherit; background: var(--surface-2); color: var(--text);
+    width: 100%; border: 1px solid var(--border-strong); border-radius: 12px; padding: 11px 13px;
+    margin-top: 8px; font-size: 15px; font-family: inherit; background: var(--input-bg); color: var(--text);
+    transition: border-color .15s, box-shadow .15s;
   }
+  input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   textarea { min-height: 96px; resize: vertical; }
 
-  .item { display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    border-top: 1px solid var(--border); padding: 10px 0; font-size: 14px; }
+  .item { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    border-top: 1px solid var(--divider); padding: 11px 0; font-size: 14px; }
   .item:first-of-type { border-top: 0; }
-  .item .info { word-break: break-word; }
-  .item .st { color: var(--hint); font-size: 13px; }
+  .item .info { word-break: break-word; min-width: 0; }
+  .item .st { color: var(--hint); font-size: 12.5px; margin-top: 2px; }
   .item button { width: auto; margin: 0; padding: 8px 13px; font-size: 13px; flex-shrink: 0; }
   .item .btns { display: flex; gap: 6px; flex-shrink: 0; }
   /* Expiry editor stacks vertically so the custom-days input stays readable on
@@ -312,84 +471,143 @@
   .exp-custom input { margin-top: 0; flex: 1 1 auto; min-width: 0; }
   .exp-fixed button { flex: 1 1 0; }
   .utable { width: 100%; border-collapse: collapse; margin-top: 8px; }
-  .utable th, .utable td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--border); font-size: 14px; }
-  .utable th { color: var(--hint); font-weight: 700; }
+  .utable th, .utable td { text-align: left; padding: 10px 6px; border-bottom: 1px solid var(--divider); font-size: 14px; }
+  .utable th { color: var(--hint); font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
   .utable tbody tr { cursor: pointer; }
+  .utable tbody tr:active { background: var(--surface-2); }
   .pair { display: flex; gap: 8px; }
-  .gift { border-top: 1px solid var(--border); padding: 10px 0; font-size: 14px; }
+  .gift { border-top: 1px solid var(--divider); padding: 10px 0; font-size: 14px; }
   .gift:first-of-type { border-top: 0; }
-  .gift .code { font-family: ui-monospace, monospace; }
-  .gift .st { color: var(--hint); font-size: 13px; }
-  .gift-buyer { border-top: 1px solid var(--border); padding: 4px 0; }
+  .gift .code { font-family: ui-monospace, monospace; font-weight: 700; }
+  .gift .st { color: var(--hint); font-size: 12.5px; }
+  .gift-buyer { border-top: 1px solid var(--divider); padding: 4px 0; }
   .gift-buyer > summary { cursor: pointer; padding: 10px 0; font-weight: 700; }
-  details { border-top: 1px solid var(--border); }
+  details { border-top: 1px solid var(--divider); }
   details:first-of-type { border-top: 0; }
   summary { cursor: pointer; padding: 10px 0; font-size: 15px; font-weight: 700; }
 
-  /* ---- Admin workspace ---- */
+  /* ---- Admin workspace (Compact Wallet Tabs + Grouped Lists) ---- */
   .admin-shell { padding-bottom: 8px; }
-  .admin-heading { margin: 2px 2px 20px; }
-  .admin-heading .profile-name { font-size: 22px; }
-  .admin-section { margin: 0 0 20px; }
-  .admin-section-label { margin: 0 6px 8px; color: var(--hint); font-size: 11px; font-weight: 800;
-    letter-spacing: .11em; text-transform: uppercase; }
-  .admin-nav { overflow: hidden; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
-  .admin-nav-row { display: flex; width: 100%; min-height: 58px; align-items: center; gap: 12px; margin: 0;
-    padding: 14px 16px; border: 0; border-radius: 0; border-top: 1px solid var(--border);
-    background: transparent; color: var(--text); text-align: left; box-shadow: none; }
-  .admin-nav-row:first-child { border-top: 0; }
-  .admin-nav-row:active { background: var(--surface-2); }
-  .admin-nav-icon { display: grid; width: 32px; height: 32px; flex: none; place-items: center; border-radius: 10px;
-    background: var(--accent-soft); color: var(--accent); font-size: 16px; }
+  .admin-heading { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+  .admin-heading .backbar { margin: 0; }
+  .admin-tab-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 2px 14px; }
+  .admin-tab-subtitle { color: var(--hint); font-size: 13px; margin-top: 2px; }
+  .admin-section { margin: 0 0 16px; }
+  .admin-section-label { margin: 0 8px 8px; color: var(--hint); font-size: 11.5px; font-weight: 750;
+    letter-spacing: .06em; text-transform: uppercase; }
+  .admin-nav {
+    overflow: hidden; border: 1px solid var(--border); border-radius: 20px;
+    background: var(--surface); box-shadow: var(--shadow-card);
+  }
+  .admin-nav-row {
+    position: relative; display: flex; width: 100%; min-height: 56px; align-items: center; gap: 12px; margin: 0;
+    padding: 12px 16px; border: 0; border-radius: 0;
+    background: transparent; color: var(--text); text-align: left; box-shadow: none;
+  }
+  .admin-nav-row + .admin-nav-row::before {
+    content: ""; position: absolute; left: 62px; right: 0; top: 0; height: 1px; background: var(--divider);
+  }
+  .admin-nav-row:active:not(:disabled) { background: var(--surface-2); transform: none; filter: none; }
+  .admin-nav-icon {
+    display: grid; width: 34px; height: 34px; flex: none; place-items: center; border-radius: 10px;
+    background: var(--ico-blue-bg); color: var(--ico-blue);
+  }
+  .admin-nav-icon.tone-green { background: var(--ico-green-bg); color: var(--ico-green); }
+  .admin-nav-icon.tone-amber { background: var(--ico-amber-bg); color: var(--ico-amber); }
+  .admin-nav-icon.tone-purple { background: var(--ico-purple-bg); color: var(--ico-purple); }
+  .admin-nav-icon.tone-rose { background: var(--ico-rose-bg); color: var(--ico-rose); }
+  .admin-nav-icon.tone-teal { background: var(--ico-teal-bg); color: var(--ico-teal); }
   .admin-nav-icon svg { width: 18px; height: 18px; }
-  .admin-nav-label { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; }
-  .admin-count { min-width: 24px; padding: 3px 8px; border-radius: 999px; background: var(--accent-soft);
-    color: var(--accent); text-align: center; font-size: 12px; font-weight: 800; }
-  .admin-chevron { color: var(--hint); font-size: 22px; font-weight: 400; line-height: 1; }
+  .admin-nav-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .admin-nav-label { font-size: 15px; font-weight: 700; line-height: 1.25; }
+  .admin-nav-sub { font-size: 12px; font-weight: 500; color: var(--hint); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .admin-count {
+    min-width: 22px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft);
+    color: var(--accent); text-align: center; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums;
+  }
+  .admin-count.urgent { background: var(--tint-expired); color: var(--tone-expired); }
+  .admin-chevron { color: var(--hint); font-size: 20px; font-weight: 400; line-height: 1; opacity: .7; }
+
+  /* Compact 2x2 pending request tiles on Overview tab */
+  .admin-queue-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .admin-queue-tile {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+    width: 100%; margin: 0; padding: 14px; border-radius: 18px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    box-shadow: var(--shadow-card); text-align: left;
+  }
+  .admin-queue-tile.has-items { border-color: var(--accent-bd); }
+  .admin-queue-tile:active:not(:disabled) { transform: scale(.975); background: var(--surface-2); filter: none; }
+  .admin-queue-head { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; }
+  .admin-queue-num { font-size: 22px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--hint); }
+  .admin-queue-tile.has-items .admin-queue-num { color: var(--accent); }
+  .admin-queue-label { font-size: 13.5px; font-weight: 700; line-height: 1.25; }
+
+  /* Segmented category filter on Admin Settings */
+  .admin-settings-tabs {
+    display: flex; gap: 6px; padding: 4px; margin: 0 0 14px; overflow-x: auto; scrollbar-width: none;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px;
+  }
+  .admin-settings-tabs::-webkit-scrollbar { display: none; }
+  .admin-settings-tab {
+    flex: 1 0 auto; width: auto; margin: 0; padding: 8px 12px; border-radius: 10px; border: 0;
+    background: transparent; color: var(--hint); font-size: 13px; font-weight: 700; box-shadow: none; white-space: nowrap;
+  }
+  .admin-settings-tab.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14); }
+
+  /* Action Center */
   .action-center .admin-section-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .action-center-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 0 4px 10px; }
+  .action-center-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 4px 10px; }
   .action-center-head-copy { min-width: 0; }
-  .action-center-title { font-size: 17px; font-weight: 850; }
-  .action-center-summary { margin-top: 3px; color: var(--hint); font-size: 12.5px; line-height: 1.4; }
-  .action-refresh { width: auto; min-width: 92px; margin: 0; padding: 9px 12px; flex: none; border-radius: 12px; font-size: 12px; }
+  .action-center-title { font-size: 17px; font-weight: 800; letter-spacing: -0.015em; }
+  .action-center-summary { margin-top: 2px; color: var(--hint); font-size: 12.5px; line-height: 1.4; }
+  .action-refresh { width: auto; min-width: 84px; margin: 0; padding: 8px 12px; flex: none; border-radius: 999px; font-size: 12.5px; }
   .action-group { margin-top: 12px; }
   .action-group:first-of-type { margin-top: 0; }
-  .action-center-panel { overflow: hidden; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
-  .action-source-warning { margin: 0 0 8px; padding: 10px 12px; border: 1px solid rgba(255, 210, 61, 0.26);
-    border-radius: 14px; background: var(--tint-pending); color: var(--tone-expiring); font-size: 12.5px; font-weight: 800; line-height: 1.35; }
-  .action-empty { padding: 16px; }
-  .action-empty-title { font-size: 15px; font-weight: 800; margin-bottom: 3px; }
-  .action-empty-meta { color: var(--hint); font-size: 13px; line-height: 1.45; }
-  .action-item { display: flex; width: 100%; min-height: 66px; align-items: center; gap: 12px; margin: 0;
-    padding: 13px 14px; border: 0; border-radius: 0; border-top: 1px solid var(--border);
+  .action-center-panel { overflow: hidden; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-card); }
+  .action-source-warning { margin: 0 0 8px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--tone-expiring) 30%, transparent);
+    border-radius: 14px; background: var(--tint-pending); color: var(--tint-pending-text); font-size: 12.5px; font-weight: 750; line-height: 1.35; }
+  .action-empty { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+  .action-empty-icon { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex: none;
+    background: var(--tint-active); color: var(--tone-active); }
+  .action-empty-icon svg { width: 18px; height: 18px; }
+  .action-empty-title { font-size: 15px; font-weight: 800; margin-bottom: 2px; }
+  .action-empty-meta { color: var(--hint); font-size: 12.5px; line-height: 1.4; }
+  .action-item { display: flex; width: 100%; min-height: 64px; align-items: center; gap: 12px; margin: 0;
+    padding: 13px 14px; border: 0; border-radius: 0; border-top: 1px solid var(--divider);
     background: transparent; color: var(--text); text-align: left; box-shadow: none; }
   .action-item:first-child { border-top: 0; }
-  .action-item:active { background: var(--surface-2); }
+  .action-item:active:not(:disabled) { background: var(--surface-2); transform: none; filter: none; }
   .action-item.critical .admin-nav-icon { background: var(--tint-expired); color: var(--tone-expired); }
   .action-item.warning .admin-nav-icon { background: var(--tint-pending); color: var(--tone-expiring); }
   .action-copy { flex: 1; min-width: 0; }
-  .action-title { font-size: 14.5px; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+  .action-title { font-size: 14.5px; font-weight: 750; line-height: 1.25; overflow-wrap: anywhere; }
   .action-detail { margin-top: 2px; color: var(--hint); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
   .action-timing { margin-top: 4px; color: var(--hint); font-size: 11.5px; font-weight: 700; line-height: 1.3; }
-  .action-meta { display: grid; justify-items: end; gap: 6px; flex: none; }
-  .action-severity { color: var(--hint); font-size: 10px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; }
-  .action-infra-detail { padding: 4px 14px 12px; }
+  .action-meta { display: grid; justify-items: end; gap: 5px; flex: none; }
+  .action-severity { color: var(--hint); font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+  .action-infra-detail { padding: 4px 14px 12px; background: var(--surface-2); border-top: 1px solid var(--divider); }
   .action-infra-state { padding: 8px 0 6px; }
   .action-infra-warn { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 4px;
-    color: var(--tone-expiring); font-size: 12.5px; font-weight: 800; line-height: 1.35; }
+    color: var(--tint-pending-text); font-size: 12.5px; font-weight: 750; line-height: 1.35; }
   .action-infra-warn .hint { flex-basis: 100%; font-weight: 400; }
-  .action-infra-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border); }
+  .action-infra-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--divider); }
+  .action-infra-row:first-child { border-top: 0; }
   .action-infra-copy { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
   .action-infra-cost { margin-top: 2px; font-size: 12px; font-weight: 400; }
   /* width:auto overrides the base button rule (width:100%): without it the
      paid button claims the whole flex row and squeezes .action-infra-copy to
      zero width, wrapping every letter of the server name onto its own line. */
   .action-infra-paid { width: auto; flex: none; min-width: 0; margin: 0; padding: 7px 10px; border-radius: 10px; font-size: 12.5px; white-space: nowrap; }
+
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   html.infra-dragging, html.infra-dragging * { cursor: grabbing !important; }
   .infra-list-hint { margin: -2px 0 8px; color: var(--hint); font-size: 12px; line-height: 1.35; }
   .infra-server-list { position: relative; --drop-marker-color: var(--accent); --drop-marker-line: 2px; --drop-marker-ring: 8px; }
-  @media (forced-colors: active) { .infra-server-list { --drop-marker-color: Highlight; } }
+  @media (forced-colors: active) {
+    .infra-server-list { --drop-marker-color: Highlight; }
+    .card, .admin-nav, .admin-card, .dock, .wallet-action-circle { border: 1px solid CanvasText; }
+  }
   .infra-server-list[data-drop]::before,
   .infra-server-list[data-drop]::after { content: ""; position: fixed; pointer-events: none; z-index: 25; }
   .infra-server-list[data-drop]::before {
@@ -405,16 +623,16 @@
     width: max(0px, calc(var(--drop-w) - var(--drop-marker-ring) / 2));
     height: var(--drop-marker-line); border-radius: 999px; background: var(--drop-marker-color);
   }
-  .infra-server-item { position: relative; border-top: 1px solid var(--border); border-radius: 12px; background: var(--surface); scroll-margin: 16px; }
+  .infra-server-item { position: relative; border-top: 1px solid var(--divider); border-radius: 12px; background: var(--surface); scroll-margin: 16px; }
   .infra-server-item:first-child { border-top: 0; }
   .infra-server-item:has(.infra-drag-handle:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   .infra-server-item.is-dragging,
   .infra-server-item.is-grabbed {
     position: relative; z-index: 15; scale: 1.015; background: var(--surface-2);
-    border-top-color: transparent; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+    border-top-color: transparent; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
   }
   .infra-server-item.is-dragging { pointer-events: none; opacity: 0.96; }
-  .infra-server-item.is-settling { position: relative; z-index: 15; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28); }
+  .infra-server-item.is-settling { position: relative; z-index: 15; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18); }
   .infra-server-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 4px; }
   .infra-server-row.no-drag { grid-template-columns: minmax(0, 1fr); }
   .infra-server-details { border-top: 0; padding: 4px 0; min-width: 0; }
@@ -431,18 +649,19 @@
   .infra-key-hint { display: none; padding: 0 6px 8px 34px; color: var(--hint); font-size: 11.5px; line-height: 1.3; }
   .infra-server-item:has(.infra-drag-handle:focus-visible) .infra-key-hint,
   .infra-server-item.is-grabbed .infra-key-hint { display: block; }
-  .admin-page-title { font-size: 21px; font-weight: 800; letter-spacing: -.02em; }
-  .admin-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px; margin-bottom: 12px; }
-  .admin-card-title { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+
+  .admin-page-title { font-size: 21px; font-weight: 800; letter-spacing: -.025em; }
+  .admin-card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 16px; margin-bottom: 12px; box-shadow: var(--shadow-card); }
+  .admin-card-title { font-size: 16px; font-weight: 800; margin-bottom: 4px; letter-spacing: -.01em; }
   .admin-card-meta { color: var(--hint); font-size: 12.5px; line-height: 1.45; }
   .admin-request { display: flex; align-items: center; gap: 12px; }
   .admin-request-copy { flex: 1; min-width: 0; }
   .admin-request-actions { display: flex; gap: 8px; flex: none; }
-  .admin-icon-btn { display: grid; width: 42px; height: 42px; margin: 0; padding: 0; place-items: center;
-    border-radius: 13px; font-size: 16px; }
-  .admin-icon-btn.reject { background: var(--surface-2); color: var(--tone-expired); border: 1px solid var(--border); }
-  .admin-empty { padding: 28px 18px; border: 1px dashed var(--border); border-radius: 18px;
-    color: var(--hint); text-align: center; font-size: 14px; }
+  .admin-icon-btn { display: grid; width: 40px; height: 40px; margin: 0; padding: 0; place-items: center;
+    border-radius: 12px; font-size: 16px; }
+  .admin-icon-btn.reject { background: var(--tint-expired); color: var(--tone-expired); border: 1px solid color-mix(in srgb, var(--tone-expired) 24%, transparent); box-shadow: none; }
+  .admin-empty { padding: 28px 18px; border: 1px dashed var(--border-strong); border-radius: 20px;
+    background: var(--surface); color: var(--hint); text-align: center; font-size: 14px; }
   .admin-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .admin-form-grid input { min-width: 0; }
   .admin-field { display: block; min-width: 0; }
@@ -452,28 +671,30 @@
   .manual-pay-presets button { width: auto; flex: none; margin: 0; padding: 6px 10px; border-radius: 10px; font-size: 12.5px; }
   .manual-pay-check { display: flex; align-items: center; gap: 9px; margin: 10px 0 4px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
   .manual-pay-check input[type="checkbox"] { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); }
-  .admin-list-row { display: flex; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid var(--border); }
+  .admin-list-row { display: flex; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid var(--divider); }
   .admin-list-row:first-of-type { border-top: 0; }
   .admin-list-copy { flex: 1; min-width: 0; }
-  .admin-list-title { overflow: hidden; font-size: 14px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+  .admin-list-title { overflow: hidden; font-size: 14.5px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
   .admin-list-meta { margin-top: 3px; color: var(--hint); font-size: 12px; }
   .admin-list-row button { width: auto; margin: 0; padding: 8px 13px; font-size: 13px; flex-shrink: 0; }
-  .admin-status { display: inline-flex; padding: 4px 8px; border-radius: 999px; background: var(--tint-active);
+  .admin-status { display: inline-flex; padding: 4px 9px; border-radius: 999px; background: var(--tint-active);
     color: var(--tone-active); font-size: 11px; font-weight: 800; }
   .admin-status.inactive { background: var(--tint-expired); color: var(--tone-expired); }
   .admin-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-  .admin-stat { position: relative; min-height: 92px; padding: 15px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.025); }
+  .admin-stat {
+    position: relative; min-height: 90px; padding: 15px; border: 1px solid var(--border);
+    border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-card);
+  }
   .admin-stat.tappable { cursor: pointer; }
   .admin-stat.tappable:active { background: var(--surface-2); }
   .admin-stat-chevron { position: absolute; top: 11px; right: 13px; color: var(--hint); font-size: 20px; font-weight: 400; line-height: 1; }
-  .admin-stat-value { margin-top: 7px; font-size: 23px; font-weight: 800; letter-spacing: -.03em; }
-  .admin-stat-label { color: var(--hint); font-size: 11px; font-weight: 700; line-height: 1.35; }
-  .payment-range { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 5px; margin-bottom: 14px;
-    border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
-  .payment-range button { margin: 0; padding: 9px 8px; border-radius: 11px; background: transparent; color: var(--hint); box-shadow: none; }
-  .payment-range button.active { background: var(--accent-soft); color: var(--accent); }
-  .payment-chart { padding: 15px; overflow: hidden; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
+  .admin-stat-value { margin-top: 7px; font-size: 23px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .admin-stat-label { color: var(--hint); font-size: 11.5px; font-weight: 700; line-height: 1.35; }
+  .payment-range { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px; margin-bottom: 14px;
+    border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+  .payment-range button { margin: 0; padding: 8px; border-radius: 10px; background: transparent; color: var(--hint); box-shadow: none; font-size: 13px; }
+  .payment-range button.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14); }
+  .payment-chart { padding: 15px; overflow: hidden; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-card); }
   .payment-chart-bars { display: flex; height: 142px; align-items: flex-end; gap: 4px; overflow-x: auto; padding: 10px 1px 4px; }
   .payment-chart-column { display: flex; min-width: 9px; height: 100%; flex: 1 0 9px; align-items: flex-end; }
   .payment-chart-bar { width: 100%; min-height: 3px; border-radius: 5px 5px 2px 2px;
@@ -481,19 +702,19 @@
   .payment-chart-legend { display: flex; justify-content: space-between; gap: 12px; margin-top: 9px; color: var(--hint); font-size: 11px; }
   .payment-provider-list { display: grid; gap: 8px; }
   .payment-provider { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; padding: 13px 14px;
-    border: 1px solid var(--border); border-radius: 15px; background: var(--surface); }
+    border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-card); }
   .payment-provider-name { font-weight: 800; }
-  .payment-provider-revenue { color: var(--accent); font-weight: 800; }
+  .payment-provider-revenue { color: var(--accent); font-weight: 800; font-variant-numeric: tabular-nums; }
   .payment-provider-meta { grid-column: 1 / -1; color: var(--hint); font-size: 12px; }
   .payment-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
   .payment-filters .payment-search { grid-column: 1 / -1; display: flex; gap: 8px; }
   .payment-filters input, .payment-filters select { width: 100%; min-width: 0; margin: 0; }
   .payment-filters .payment-search button { width: auto; flex: none; margin: 0; }
   .payment-history { display: grid; gap: 10px; }
-  .payment-record { padding: 15px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
+  .payment-record { padding: 15px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-card); }
   .payment-record-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .payment-record-title { font-size: 16px; font-weight: 800; }
-  .payment-record-price { margin-top: 3px; color: var(--accent); font-size: 18px; font-weight: 800; }
+  .payment-record-price { margin-top: 3px; color: var(--accent); font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
   .payment-record-meta { margin-top: 10px; color: var(--hint); font-size: 12px; line-height: 1.65; }
   .payment-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
   .payment-badge { padding: 4px 8px; border-radius: 999px; background: var(--surface-2); color: var(--hint);
@@ -502,72 +723,80 @@
   .payment-badge.rejected, .payment-badge.revoked { background: var(--tint-expired); color: var(--tone-expired); }
   .payment-badge.pending, .payment-badge.issued { background: var(--tint-pending); color: var(--tint-pending-text); }
   .payment-badge.kind-payment, .payment-badge.kind-gift, .payment-badge.kind-invite {
-    background: transparent; color: var(--hint); border: 1px solid var(--surface-2); }
+    background: transparent; color: var(--hint); border: 1px solid var(--border); }
   .payment-txn { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 9px 10px;
-    border-radius: 11px; background: var(--surface-2); }
+    border-radius: 12px; background: var(--surface-2); }
   .payment-txn code { min-width: 0; flex: 1; overflow: hidden; color: var(--hint); text-overflow: ellipsis; white-space: nowrap; }
   .payment-txn button { width: auto; flex: none; margin: 0; padding: 6px 9px; font-size: 12px; }
   .payment-record-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
   .payment-record-actions .payment-delete { width: auto; margin: 0; padding: 7px 12px; font-size: 12px;
-    color: var(--danger, #e5484d); border-color: var(--danger, #e5484d); }
+    color: var(--tone-expired); border-color: color-mix(in srgb, var(--tone-expired) 45%, transparent); }
   .payment-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
   .payment-pages button { width: auto; margin: 0; }
   .payment-pages span { color: var(--hint); font-size: 12px; }
   .admin-card .row input, .admin-card .item input, .admin-card .item select { min-width: 0; }
-  .admin-card > button:last-child { border-radius: 999px; }
+  .admin-card > button:last-child { border-radius: 14px; }
   .admin-card textarea { min-height: 120px; }
   .admin-support-avatar { display: grid; width: 40px; height: 40px; flex: none; place-items: center;
-    border-radius: 13px; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
-  /* ---- Top chrome (two-row header: lang toggle + utility icons, then title) ---- */
-  .topbar-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-  .top-actions { display: flex; gap: 8px; flex: none; }
-  .icon-btn { display: grid; place-items: center; width: 40px; height: 40px; margin: 0; padding: 0;
-    border-radius: 13px; cursor: pointer; box-shadow: none;
-    background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
-  .icon-btn.accent { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-bd); }
-  .icon-btn svg { width: 18px; height: 18px; }
+    border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
 
-  /* ---- Detached dockbar (primary client navigation) ---- */
-  body.has-dock { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
-  .dock { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom));
+  /* ---- Detached frosted-glass dockbar (Cabinet & Admin navigation) ---- */
+  body.has-dock { padding-bottom: calc(98px + env(safe-area-inset-bottom)); }
+  .dock {
+    position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom));
     transform: translateX(-50%); width: calc(100% - 28px); max-width: calc(460px - 28px);
-    z-index: 40; display: flex; gap: 4px; padding: 6px;
-    background: rgba(26, 29, 36, 0.72); -webkit-backdrop-filter: blur(20px) saturate(150%);
-    backdrop-filter: blur(20px) saturate(150%); border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 999px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+    z-index: 40; display: flex; gap: 4px; padding: 5px;
+    background: var(--dock-bg); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%); border: 1px solid var(--dock-border);
+    border-radius: 999px; box-shadow: var(--dock-shadow);
+  }
   .dock[hidden] { display: none; }
-  .dock-item { position: relative; flex: 1; margin: 0; padding: 9px 6px; display: flex; flex-direction: column;
-    align-items: center; gap: 4px; border: 0; border-radius: 999px; background: transparent; color: var(--hint);
+  .dock-item {
+    position: relative; flex: 1; min-width: 0; margin: 0; padding: 8px 4px;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    border: 0; border-radius: 999px; background: transparent; color: var(--hint);
     box-shadow: none; cursor: pointer;
-    transition: background-color .16s, color .16s, transform .14s cubic-bezier(.2,.8,.2,1); }
+    transition: background-color .16s, color .16s, transform .14s cubic-bezier(.2,.8,.2,1);
+  }
+  .dock-item:active:not(:disabled) { transform: scale(.94); filter: none; }
   .dock-item.active { background: var(--accent-soft); color: var(--accent); }
-  .dock-icon { font-size: 19px; line-height: 1; }
-  .dock-label { font-size: 11px; font-weight: 700; letter-spacing: .01em; }
-  .dock-badge { position: absolute; top: 4px; right: calc(50% - 22px); min-width: 16px; height: 16px;
+  .dock-icon { display: grid; place-items: center; width: 22px; height: 22px; }
+  .dock-icon svg { width: 20px; height: 20px; }
+  .dock-label { font-size: 10.5px; font-weight: 700; letter-spacing: .01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .dock-badge {
+    position: absolute; top: 3px; right: calc(50% - 22px); min-width: 16px; height: 16px;
     padding: 0 4px; display: grid; place-items: center; border-radius: 999px;
-    background: var(--accent); color: var(--accent-text); font-size: 10px; font-weight: 800; line-height: 1; }
+    background: var(--tone-expired); color: #FFFFFF; font-size: 10px; font-weight: 800; line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
 
-  /* ---- Support drawer (slide-up chat overlay) ---- */
+  /* ---- Support drawer (slide-up bottom sheet) ---- */
   .drawer { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
   .drawer.open { pointer-events: auto; }
-  .drawer-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.5); opacity: 0; transition: opacity .25s; }
+  .drawer-backdrop { position: absolute; inset: 0; background: var(--drawer-backdrop); opacity: 0; transition: opacity .25s; }
   .drawer.open .drawer-backdrop { opacity: 1; }
-  .drawer-sheet { position: absolute; left: 50%; bottom: 0; width: 100%; max-width: 460px;
+  .drawer-sheet {
+    position: absolute; left: 50%; bottom: 0; width: 100%; max-width: 460px;
     transform: translateX(-50%) translateY(100%); transition: transform .3s cubic-bezier(.2,.8,.2,1);
-    background: var(--bg); border: 1px solid var(--border); border-bottom: 0; border-radius: 22px 22px 0 0;
-    padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; max-height: 82vh; }
+    background: var(--surface); border: 1px solid var(--border); border-bottom: 0; border-radius: 24px 24px 0 0;
+    padding: 10px 16px calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; max-height: 84vh;
+    box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.2);
+  }
   .drawer.open .drawer-sheet { transform: translateX(-50%) translateY(0); }
+  .drawer-grabber { width: 38px; height: 4px; border-radius: 999px; background: var(--grabber); margin: 0 auto 12px; flex: none; }
   .drawer-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
   .drawer-head .info { flex: 1; min-width: 0; }
   .drawer-title { font-size: 16px; font-weight: 800; }
   .drawer-online { font-size: 12px; font-weight: 700; color: var(--tone-active); }
-  .drawer-close { width: 34px; height: 34px; flex: none; margin: 0; padding: 0; border-radius: 999px;
-    border: 1px solid var(--border); background: var(--surface-2); color: var(--text); box-shadow: none; font-size: 15px; }
+  .drawer-close {
+    width: 34px; height: 34px; flex: none; margin: 0; padding: 0; border-radius: 50%;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text); box-shadow: none; font-size: 14px;
+  }
   .drawer .chat { max-height: none; flex: 1; }
   .drawer-compose { display: flex; gap: 8px; margin-top: 12px; align-items: flex-end; }
-  .drawer-compose textarea { margin: 0; min-height: 46px; max-height: 120px; border-radius: 16px; }
-  .drawer-send { width: auto; flex: none; margin: 0; padding: 12px 18px; border-radius: 999px; }
-  .drawer-end { width: 100%; margin-top: 10px; }
+  .drawer-compose textarea { margin: 0; min-height: 44px; max-height: 120px; border-radius: 16px; }
+  .drawer-send { width: auto; flex: none; margin: 0; padding: 11px 18px; border-radius: 999px; }
+  .drawer-end { width: 100%; margin-top: 8px; }
 
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes shimmer { 100% { transform: translateX(100%); } }
@@ -576,9 +805,10 @@
   }
   @media (max-width: 360px) {
     body { padding-inline: 12px; }
-    .validity { padding-inline: 15px; }
-    .validity-date { font-size: 19px; }
-    .profile-actions button { padding-inline: 8px; font-size: 13px; }
+    .validity { padding: 14px; }
+    .validity-date { font-size: 20px; }
+    .wallet-action-circle { width: 44px; height: 44px; }
+    .wallet-action-label { font-size: 11px; }
     .admin-request { align-items: flex-start; flex-wrap: wrap; }
     .admin-request-actions { width: 100%; justify-content: flex-end; }
     .admin-stat-grid { gap: 8px; }
@@ -589,11 +819,12 @@
 <body>
 <div id="topbar">
   <div class="topbar-row">
-    <div id="lang-seg" class="seg" role="tablist" aria-label="Language"></div>
+    <div id="topbar-left" class="topbar-left">
+      <div id="lang-seg" class="seg" role="tablist" aria-label="Language"></div>
+    </div>
     <div id="top-actions" class="top-actions"></div>
   </div>
-  <div class="brand">
-    <div class="eyebrow">Telegram Mini App · Remnawave</div>
+  <div id="brand-bar" class="brand">
     <h1 id="title">Мой профиль</h1>
   </div>
 </div>
@@ -606,14 +837,103 @@
 const tg = window.Telegram.WebApp;
 tg.ready();
 tg.expand();
+
+const THEME_KEY = 'remnawake_theme';
+const THEME_BG = { light: '#F2F3F7', dark: '#0F1115' };
+const darkMedia = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+function readThemePref() {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    if (v === 'light' || v === 'dark') return v;
+  } catch (e) {}
+  return 'auto';
+}
+
+function systemColorScheme() {
+  if (tg && (tg.colorScheme === 'light' || tg.colorScheme === 'dark')) return tg.colorScheme;
+  return (darkMedia && darkMedia.matches) ? 'dark' : 'light';
+}
+
+function resolvedTheme(pref) {
+  const mode = pref || readThemePref();
+  return (mode === 'light' || mode === 'dark') ? mode : systemColorScheme();
+}
+
+// applyTheme resolves auto/light/dark, updates <html data-theme> + <meta name="color-scheme">,
+// and keeps Telegram's native header/background/bottom-bar chrome in sync.
+function applyTheme(pref) {
+  const mode = pref !== undefined ? pref : readThemePref();
+  const resolved = resolvedTheme(mode);
+  document.documentElement.dataset.theme = resolved;
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  if (meta) meta.content = mode === 'auto' ? 'light dark' : mode;
+  const chromeBg = THEME_BG[resolved] || THEME_BG.dark;
+  try {
+    tg.setHeaderColor && tg.setHeaderColor(chromeBg);
+    tg.setBackgroundColor && tg.setBackgroundColor(chromeBg);
+    tg.setBottomBarColor && tg.setBottomBarColor(chromeBg);
+  } catch (e) {}
+  return resolved;
+}
+
+function setThemePref(mode) {
+  try {
+    if (mode === 'light' || mode === 'dark') localStorage.setItem(THEME_KEY, mode);
+    else localStorage.removeItem(THEME_KEY);
+  } catch (e) {}
+  applyTheme(mode);
+  if (typeof renderTopActions === 'function') renderTopActions(typeof cabinetData !== 'undefined' ? cabinetData : null);
+}
+
+// Two-state quick toggle in the top bar: switches to the opposite of the
+// currently rendered theme, and reverts to auto when matching system again.
+function toggleQuickTheme() {
+  const cur = resolvedTheme();
+  const sys = systemColorScheme();
+  const next = cur === 'dark' ? 'light' : 'dark';
+  setThemePref(next === sys ? 'auto' : next);
+  haptic('select');
+  if (typeof currentRender === 'function' && currentRender === showSettings) showSettings();
+}
+
+function haptic(kind) {
+  try {
+    if (!tg || !tg.HapticFeedback) return;
+    if (kind === 'select' && tg.HapticFeedback.selectionChanged) tg.HapticFeedback.selectionChanged();
+    else if ((kind === 'success' || kind === 'warning' || kind === 'error') && tg.HapticFeedback.notificationOccurred) {
+      tg.HapticFeedback.notificationOccurred(kind);
+    } else if (tg.HapticFeedback.impactOccurred) {
+      tg.HapticFeedback.impactOccurred(kind || 'light');
+    }
+  } catch (e) {}
+}
+
+applyTheme();
 try {
-  tg.setHeaderColor && tg.setHeaderColor('#0d0f13');
-  tg.setBackgroundColor && tg.setBackgroundColor('#0d0f13');
+  tg.onEvent && tg.onEvent('themeChanged', () => {
+    applyTheme();
+    if (typeof renderTopActions === 'function') renderTopActions(typeof cabinetData !== 'undefined' ? cabinetData : null);
+  });
 } catch (e) {}
+if (darkMedia && darkMedia.addEventListener) {
+  darkMedia.addEventListener('change', () => {
+    applyTheme();
+    if (typeof renderTopActions === 'function') renderTopActions(typeof cabinetData !== 'undefined' ? cabinetData : null);
+  });
+}
+window.addEventListener('storage', (e) => {
+  if (e.key === THEME_KEY) {
+    applyTheme();
+    if (typeof renderTopActions === 'function') renderTopActions(typeof cabinetData !== 'undefined' ? cabinetData : null);
+  }
+});
 
 const statusEl = document.getElementById('status');
 const appEl = document.getElementById('app');
 const titleEl = document.getElementById('title');
+const brandBarEl = document.getElementById('brand-bar');
+const topbarLeftEl = document.getElementById('topbar-left');
 const langSegEl = document.getElementById('lang-seg');
 const topActionsEl = document.getElementById('top-actions');
 const dockEl = document.getElementById('dock');
@@ -1330,6 +1650,44 @@ const EN = {
   'Не удалось создать резервную копию.': 'Failed to create backup.',
   'Не удалось отправить резервную копию.': 'Failed to deliver backup.',
   'Слишком много запросов. Подождите минуту и попробуйте снова.': 'Too many requests. Please wait a minute and try again.',
+  'Оформление': 'Appearance',
+  'Тема автоматически подстраивается под Telegram или системные настройки.': 'Theme automatically adapts to Telegram or your system settings.',
+  'Авто': 'Auto',
+  'Светлая': 'Light',
+  'Тёмная': 'Dark',
+  'Переключить тему': 'Toggle theme',
+  'Сейчас по системе: {theme}': 'Currently following system: {theme}',
+  'Главная': 'Home',
+  'Ссылка': 'Link',
+  'Обзор': 'Overview',
+  'Люди': 'People',
+  'Финансы': 'Finance',
+  'Система': 'System',
+  'Кабинет': 'Account',
+  'Очередь заявок': 'Pending requests',
+  'Оплаты': 'Payments',
+  'Подарки': 'Gifts',
+  'Приглашения': 'Invites',
+  'Триал': 'Trials',
+  'Пользователи и связь': 'Users & support',
+  'Поиск, подписки, лимиты и ручные оплаты': 'Search, subscriptions, limits & manual payments',
+  'Открытые обращения пользователей': 'Open user support tickets',
+  'Быстрый диалог из шторки поддержки': 'Quick chat from the support drawer',
+  'Массовое сообщение подписчикам': 'Broadcast message to subscribers',
+  'Биллинг и аналитика': 'Billing & analytics',
+  'Выручка, конверсия и история платежей': 'Revenue, conversion & payment history',
+  'Цены, планы, пакеты трафика и реквизиты': 'Prices, plans, traffic add-ons & requisites',
+  'Выданные и ожидающие активации коды': 'Issued and awaiting redemption codes',
+  'Инфраструктура и сервис': 'Infrastructure & system',
+  'Серверы, сроки оплаты и курсы валют': 'Servers, billing dates & exchange rates',
+  'Мониторинг доступности узлов': 'Proxy node availability checks',
+  'История изменений администраторов': 'Admin change history',
+  'Оплата, триал, рефералка, бэкапы и защита': 'Payments, trial, referrals, backups & guard',
+  'Отправить архив базы данных в чат с ботом': 'Send database archive to bot chat',
+  'Все': 'All',
+  'Оплата': 'Payments',
+  'Доступ': 'Access',
+  'Админ-панель': 'Admin panel',
 };
 
 const API_ERROR_TEXT = {
@@ -1407,10 +1765,13 @@ function renderLangSeg() {
     const b = el('button', 'seg-btn' + (LANG === code ? ' active' : ''), label);
     b.onclick = () => {
       if (LANG === code) return;
+      haptic('select');
       LANG = code;
       localStorage.setItem(LANG_KEY, LANG);
       applyStaticText();
       renderLangSeg();
+      if (!drawerEl.classList.contains('open')) drawerEl.textContent = '';
+      renderTopActions(cabinetData);
       currentRender();
     };
     langSegEl.appendChild(b);
@@ -1604,22 +1965,22 @@ function giftStatusLabel(g) {
   return g.status;
 }
 
-// profileStatus maps the panel status and remaining time to the three visual
-// tones from the design. ACTIVE enters the amber state during its final week.
+// profileStatus maps the panel status and remaining time to semantic CSS
+// tokens so light and dark themes each keep WCAG-compliant contrast.
 function profileStatus(p) {
   if (p.status === 'ACTIVE' && p.days_left > 0 && p.days_left <= 7) {
-    return { tone: '#FF9F0A', soft: 'rgba(255,159,10,.16)', label: t('Истекает') };
+    return { tone: 'var(--tone-expiring)', soft: 'var(--tint-pending)', label: t('Истекает') };
   }
   if (p.status === 'ACTIVE' && (!p.expire_at || p.days_left > 0)) {
-    return { tone: '#34C759', soft: 'rgba(52,199,89,.16)', label: t('Активна') };
+    return { tone: 'var(--tone-active)', soft: 'var(--tint-active)', label: t('Активна') };
   }
   if (p.status === 'LIMITED') {
-    return { tone: '#FF9F0A', soft: 'rgba(255,159,10,.16)', label: t('Лимит трафика') };
+    return { tone: 'var(--tone-expiring)', soft: 'var(--tint-pending)', label: t('Лимит трафика') };
   }
   if (p.status === 'DISABLED') {
-    return { tone: '#FF453A', soft: 'rgba(255,69,58,.16)', label: t('Отключена') };
+    return { tone: 'var(--tone-expired)', soft: 'var(--tint-expired)', label: t('Отключена') };
   }
-  return { tone: '#FF453A', soft: 'rgba(255,69,58,.16)', label: t('Истекла') };
+  return { tone: 'var(--tone-expired)', soft: 'var(--tint-expired)', label: t('Истекла') };
 }
 
 function profileDisplayName(p) {
@@ -1639,9 +2000,10 @@ function initialsOf(name) {
   return ((words[0] || '?').slice(0, 2)).toUpperCase();
 }
 
-// renderProfile builds the selected subscription dashboard from the supplied
-// card/grid design. It intentionally uses only fields already present in /api/me.
+// renderProfile builds the Telegram Wallet-inspired subscription hero card,
+// circular quick-action row, and compact metrics grid using /api/me fields.
 function renderProfile(p, data) {
+  const frag = document.createDocumentFragment();
   const card = el('div', 'profile-card');
   const meta = profileStatus(p);
   card.style.setProperty('--tone', meta.tone);
@@ -1649,15 +2011,17 @@ function renderProfile(p, data) {
 
   const head = el('div', 'profile-head');
   const name = profileDisplayName(p);
-  const avatar = el('div', 'avatar', initialsOf(name));
-  head.appendChild(avatar);
+  head.appendChild(el('div', 'avatar', initialsOf(name)));
   const identity = el('div', 'profile-identity');
   identity.appendChild(el('div', 'profile-name', name));
+  if (p.username && p.username !== name) {
+    identity.appendChild(el('div', 'profile-sub', '@' + p.username));
+  }
+  head.appendChild(identity);
   const pill = el('span', 'status-pill');
   pill.appendChild(el('span', 'pdot'));
   pill.appendChild(el('span', null, meta.label));
-  identity.appendChild(pill);
-  head.appendChild(identity);
+  head.appendChild(pill);
   card.appendChild(head);
 
   const noExpiry = !p.expire_at;
@@ -1678,9 +2042,41 @@ function renderProfile(p, data) {
   validity.appendChild(ring);
   card.appendChild(validity);
 
-  // Two metric tiles: device limit and traffic usage (with a tone-colored bar).
-  // UUID moved to Settings → the dashboard stays focused on status at a glance.
+  // Telegram Wallet signature circular quick-action row.
+  const actions = el('div', 'wallet-actions');
+  const addQuick = (label, icon, onClick, opts = {}) => {
+    const btn = el('button', 'wallet-action' + (opts.primary ? ' primary' : ''));
+    const circle = el('span', 'wallet-action-circle');
+    circle.appendChild(svg(icon));
+    btn.appendChild(circle);
+    const lbl = el('span', 'wallet-action-label', label);
+    btn.appendChild(lbl);
+    if (opts.disabled) btn.disabled = true;
+    btn.onclick = () => { haptic('select'); onClick(btn, lbl, circle); };
+    actions.appendChild(btn);
+  };
+  addQuick(t('Продлить'), CLIENT_ICONS.renew, showRenew, { primary: true });
+  addQuick(t('Ссылка'), CLIENT_ICONS.link, async (btn, lbl) => {
+    if (!p.subscription_url) return;
+    try {
+      await navigator.clipboard.writeText(p.subscription_url);
+      haptic('success');
+      btn.classList.add('is-done');
+      lbl.textContent = t('Скопировано!');
+      setTimeout(() => {
+        btn.classList.remove('is-done');
+        lbl.textContent = t('Ссылка');
+      }, 1600);
+    } catch { tg.showAlert(t('Не удалось скопировать, выделите ссылку вручную.')); }
+  }, { disabled: !p.subscription_url });
+  addQuick(t('Подарок'), CLIENT_ICONS.gift, showGift);
+  addQuick(t('Устройства'), CLIENT_ICONS.devices, showDevices);
+  card.appendChild(actions);
+  frag.appendChild(card);
+
+  // Two clean metric tiles below the hero card: device limit and traffic usage.
   const grid = el('div', 'stat-grid');
+  grid.style.setProperty('--tone', meta.tone);
   const tile = (lbl, val, barPct) => {
     const s = el('div', 'stat');
     s.appendChild(el('div', 'lbl', lbl));
@@ -1699,23 +2095,9 @@ function renderProfile(p, data) {
   const pct = limit > 0 ? Math.min(used / limit * 100, 100) : 0;
   tile(t('Устройства'), p.hwid_limit > 0 ? String(p.hwid_limit) : '∞', null);
   tile(t('Трафик'), used.toFixed(2) + ' / ' + (limit > 0 ? limit + ' GB' : '∞'), limit > 0 ? pct : null);
-  card.appendChild(grid);
+  frag.appendChild(grid);
 
-  if (p.subscription_url) {
-    const copyButton = el('button', 'copy-link');
-    copyButton.appendChild(svg(['M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1', 'M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1']));
-    const copyLabel = el('span', null, t('Скопировать ссылку на подписку'));
-    copyButton.appendChild(copyLabel);
-    copyButton.onclick = async () => {
-      try {
-        await navigator.clipboard.writeText(p.subscription_url);
-        copyLabel.textContent = t('Скопировано!');
-        setTimeout(() => copyLabel.textContent = t('Скопировать ссылку на подписку'), 1500);
-      } catch { tg.showAlert(t('Не удалось скопировать, выделите ссылку вручную.')); }
-    };
-    card.appendChild(copyButton);
-  }
-  return card;
+  return frag;
 }
 
 // renderRenew builds the period tiles + pay button for the dashboard-selected
@@ -2273,49 +2655,113 @@ function renderProfileSelector(profiles, selected) {
   return wrap;
 }
 
-// renderTopActions fills the top-right utility cluster in the header: a support
-// button that opens the slide-up chat drawer and, for admins, an accent shield
-// that switches to the admin panel.
-function renderTopActions(data) {
-  topActionsEl.textContent = '';
-  const support = el('button', 'icon-btn');
-  support.setAttribute('aria-label', t('Поддержка'));
-  support.appendChild(svg('M21 11.5a8.38 8.38 0 0 1-9 8.4 9.5 9.5 0 0 1-4-.9L3 21l1.9-4.5A8.38 8.38 0 0 1 4 12a8.5 8.5 0 0 1 17-.5z'));
-  support.onclick = openSupportDrawer;
-  topActionsEl.appendChild(support);
-  if (data && data.is_admin) {
-    const admin = el('button', 'icon-btn accent');
-    admin.setAttribute('aria-label', t('Админ'));
-    admin.appendChild(svg(['M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z', 'M9.5 12l1.8 1.8 3.2-3.6']));
-    admin.onclick = showAdmin;
-    topActionsEl.appendChild(admin);
+// Unified monochrome SVG icons for client chrome, dockbar and Wallet quick actions.
+const CLIENT_ICONS = {
+  home: ['M3 10.5L12 3l9 7.5', 'M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5'],
+  renew: ['M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z', 'M2 10h20'],
+  link: ['M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71', 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'],
+  gift: ['M20 12v10H4V12', 'M2 7h20v5H2z', 'M12 22V7', 'M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z', 'M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z'],
+  invite: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
+  settings: ['M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'],
+  devices: ['M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M12 18h.01'],
+  sun: ['M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M12 2v2', 'M12 20v2', 'M4.93 4.93l1.41 1.41', 'M17.66 17.66l1.41 1.41', 'M2 12h2', 'M20 12h2', 'M6.34 17.66l-1.41 1.41', 'M19.07 4.93l-1.41 1.41'],
+  moon: ['M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z'],
+  support: ['M21 11.5a8.38 8.38 0 0 1-9 8.4 9.5 9.5 0 0 1-4-.9L3 21l1.9-4.5A8.38 8.38 0 0 1 4 12a8.5 8.5 0 0 1 17-.5z'],
+  shield: ['M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z', 'M9.5 12l1.8 1.8 3.2-3.6'],
+  back: ['M15 18l-6-6 6-6'],
+};
+
+let inAdminMode = false;
+let nativeBackHandler = null;
+
+function setNativeBack(handler) {
+  try {
+    if (!tg || !tg.BackButton) return;
+    if (nativeBackHandler) tg.BackButton.offClick(nativeBackHandler);
+    nativeBackHandler = null;
+    if (typeof handler === 'function') {
+      nativeBackHandler = () => { haptic('select'); handler(); };
+      tg.BackButton.onClick(nativeBackHandler);
+      tg.BackButton.show();
+    } else {
+      tg.BackButton.hide();
+    }
+  } catch (e) {}
+}
+
+function setHeaderTitle(text) {
+  if (text) {
+    titleEl.textContent = text;
+    brandBarEl.hidden = false;
+  } else {
+    brandBarEl.hidden = true;
   }
 }
 
-// DOCK_ITEMS are the detached dockbar's four primary client destinations,
-// matching the design's renew · gift · invite · settings order.
+// renderTopActions fills the compact top-right utility cluster: theme toggle,
+// plus either support + admin shield (cabinet mode) or "← Account" pill (admin).
+function renderTopActions(data) {
+  topActionsEl.textContent = '';
+
+  const existingModePill = topbarLeftEl.querySelector('.mode-pill');
+  if (existingModePill) existingModePill.remove();
+  if (inAdminMode) {
+    const backCabinet = el('button', 'mode-pill');
+    backCabinet.appendChild(svg(CLIENT_ICONS.back));
+    backCabinet.appendChild(el('span', null, t('Кабинет')));
+    backCabinet.onclick = () => { haptic('select'); showCabinet(); };
+    topbarLeftEl.insertBefore(backCabinet, langSegEl);
+  }
+
+  const themeBtn = el('button', 'icon-btn');
+  const isDark = resolvedTheme() === 'dark';
+  themeBtn.setAttribute('aria-label', t('Переключить тему'));
+  themeBtn.appendChild(svg(isDark ? CLIENT_ICONS.sun : CLIENT_ICONS.moon));
+  themeBtn.onclick = toggleQuickTheme;
+  topActionsEl.appendChild(themeBtn);
+
+  if (!inAdminMode) {
+    const support = el('button', 'icon-btn');
+    support.setAttribute('aria-label', t('Поддержка'));
+    support.appendChild(svg(CLIENT_ICONS.support));
+    support.onclick = () => { haptic('select'); openSupportDrawer(); };
+    topActionsEl.appendChild(support);
+    if (data && data.is_admin) {
+      const admin = el('button', 'icon-btn accent');
+      admin.setAttribute('aria-label', t('Админ'));
+      admin.appendChild(svg(CLIENT_ICONS.shield));
+      admin.onclick = () => { haptic('select'); showAdmin(); };
+      topActionsEl.appendChild(admin);
+    }
+  }
+}
+
+// DOCK_ITEMS are the detached dockbar's primary client destinations with clean
+// monochrome SVG icons (Wallet-style tab bar).
 const DOCK_ITEMS = [
-  { id: 'renew', icon: '💳', key: 'Продлить', go: () => showRenew() },
-  { id: 'gift', icon: '🎁', key: 'Подарок', go: () => showGift() },
-  { id: 'invite', icon: '👥', key: 'Друзья', go: () => showInvite() },
-  { id: 'settings', icon: '⚙️', key: 'Настройки', go: () => showSettings() },
+  { id: 'home', icon: CLIENT_ICONS.home, key: 'Главная', go: () => showHome() },
+  { id: 'renew', icon: CLIENT_ICONS.renew, key: 'Продлить', go: () => showRenew() },
+  { id: 'gift', icon: CLIENT_ICONS.gift, key: 'Подарок', go: () => showGift() },
+  { id: 'invite', icon: CLIENT_ICONS.invite, key: 'Друзья', go: () => showInvite() },
+  { id: 'settings', icon: CLIENT_ICONS.settings, key: 'Настройки', go: () => showSettings() },
 ];
 
-// mountDock (re)builds the floating dockbar from the cached data (for the invite
-// badge), highlights the active destination and reveals it. activeId null marks
-// the dashboard (nothing highlighted). The dock is the linked cabinet's nav, so
-// it stays hidden for unlinked users and the admin workspace.
+// mountDock (re)builds the floating dockbar from cached cabinet data (for the
+// invite badge), highlights the active destination and reveals it.
 function mountDock(activeId) {
   const data = cabinetData || {};
   if (!data.linked) { hideDock(); return; }
   const pending = (data.invites && data.invites.pending) || 0;
   dockEl.textContent = '';
   DOCK_ITEMS.forEach(it => {
-    const b = el('button', 'dock-item' + (it.id === activeId ? ' active' : ''));
-    b.appendChild(el('span', 'dock-icon', it.icon));
+    const active = it.id === (activeId || 'home');
+    const b = el('button', 'dock-item' + (active ? ' active' : ''));
+    const ic = el('span', 'dock-icon');
+    ic.appendChild(svg(it.icon));
+    b.appendChild(ic);
     b.appendChild(el('span', 'dock-label', t(it.key)));
     if (it.id === 'invite' && pending > 0) b.appendChild(el('span', 'dock-badge', String(pending)));
-    b.onclick = it.go;
+    b.onclick = () => { if (!active) { haptic('select'); it.go(); } };
     dockEl.appendChild(b);
   });
   dockEl.hidden = false;
@@ -2325,6 +2771,37 @@ function mountDock(activeId) {
 function hideDock() {
   dockEl.hidden = true;
   document.body.classList.remove('has-dock');
+}
+
+// renderThemeSetting builds the 3-state appearance card (Auto / Light / Dark)
+// inside user Settings.
+function renderThemeSetting() {
+  const card = el('div', 'card');
+  card.appendChild(el('h2', null, t('Оформление')));
+  const pref = readThemePref();
+  const sysLabel = systemColorScheme() === 'dark' ? t('Тёмная') : t('Светлая');
+  const desc = pref === 'auto'
+    ? t('Сейчас по системе: {theme}', { theme: sysLabel })
+    : t('Тема автоматически подстраивается под Telegram или системные настройки.');
+  card.appendChild(el('div', 'hint', desc));
+  const seg = el('div', 'seg theme-seg');
+  seg.style.marginTop = '12px';
+  [
+    ['auto', t('Авто')],
+    ['light', t('Светлая')],
+    ['dark', t('Тёмная')],
+  ].forEach(([mode, label]) => {
+    const b = el('button', 'seg-btn' + (pref === mode ? ' active' : ''), label);
+    b.onclick = () => {
+      if (readThemePref() === mode) return;
+      haptic('select');
+      setThemePref(mode);
+      showSettings();
+    };
+    seg.appendChild(b);
+  });
+  card.appendChild(seg);
+  return card;
 }
 
 // actionGrid builds the 2-column action buttons under the profile.
@@ -2354,10 +2831,11 @@ function buildSupportDrawer() {
   drawerEl.appendChild(backdrop);
 
   const sheet = el('div', 'drawer-sheet');
+  sheet.appendChild(el('div', 'drawer-grabber'));
   const head = el('div', 'drawer-head');
   const av = el('div', 'avatar');
-  av.style.cssText = 'width:40px;height:40px;border-radius:13px;font-size:18px;';
-  av.textContent = '💬';
+  av.style.cssText = 'width:40px;height:40px;font-size:18px;';
+  av.appendChild(svg(CLIENT_ICONS.support));
   head.appendChild(av);
   const info = el('div', 'info');
   info.appendChild(el('div', 'drawer-title', t('Чат с поддержкой')));
@@ -2442,13 +2920,17 @@ function menuCard(title, hint, buttons) {
 }
 
 // backBar is the header card shown atop every sub-view: a back chip that
-// returns to the given view, then the screen title.
+// returns to the given view, then the screen title. Also wires tg.BackButton.
 function backBar(title, onBack) {
+  const backFn = onBack || showHome;
+  setHeaderTitle('');
+  setNativeBack(backFn);
   const wrap = el('div');
   const bar = el('div', 'backbar');
   const chip = el('button', 'back-chip');
-  chip.appendChild(svg('M15 18l-6-6 6-6'));
-  chip.onclick = onBack || showHome;
+  chip.setAttribute('aria-label', t('Назад'));
+  chip.appendChild(svg(CLIENT_ICONS.back));
+  chip.onclick = () => { haptic('select'); backFn(); };
   bar.appendChild(chip);
   if (title) bar.appendChild(el('div', 'profile-name', title));
   wrap.appendChild(bar);
@@ -2625,13 +3107,14 @@ function renderTrialClaim(terms) {
   return card;
 }
 
-// showHome renders the profile screen: quick-action pills (Admin/Support), the
-// ring profile card and the action grid (Renew / Gift / Invite / Settings),
+// showHome renders the Wallet-inspired profile dashboard and quick actions,
 // plus the unlinked/trial states for new users.
 function showHome() {
   currentRender = showHome;
   stopSupportPoll();
-  document.body.classList.remove('theme-neon-tokyo');
+  inAdminMode = false;
+  setNativeBack(null);
+  setHeaderTitle(t('Мой профиль'));
   const data = cabinetData || {};
   appEl.textContent = '';
 
@@ -2666,7 +3149,7 @@ function showHome() {
     if (ref) appEl.appendChild(ref);
   }
 
-  mountDock(null);
+  mountDock('home');
   statusEl.hidden = true;
   appEl.hidden = false;
 }
@@ -2699,13 +3182,14 @@ function showRenew() {
   appEl.hidden = false;
 }
 
-// showSettings opens the notification-preferences screen.
+// showSettings opens the user settings screen (appearance, notifications, devices).
 function showSettings() {
   currentRender = showSettings;
   mountDock('settings');
   const data = cabinetData || {};
   appEl.textContent = '';
   appEl.appendChild(subPageTop(t('Настройки')));
+  appEl.appendChild(renderThemeSetting());
   if (data.notifications) appEl.appendChild(renderNotifPrefs(data));
   const profile = selectedProfile(data);
   if (profile) appEl.appendChild(renderSubscriptionInfo(profile));
@@ -2857,7 +3341,10 @@ function confirmDialog(message) {
 // showCabinet (re)loads /api/me and renders the hub. It is the canonical
 // "go to the account home" action used after mutations and from the admin panel.
 async function showCabinet() {
-  document.body.classList.remove('theme-neon-tokyo');
+  inAdminMode = false;
+  setNativeBack(null);
+  renderTopActions(cabinetData);
+  setHeaderTitle(t('Мой профиль'));
   showLoadingView('cabinet');
   try {
     cabinetData = await api('/api/me');
@@ -2877,8 +3364,11 @@ async function showCabinet() {
 // enter this view. The support drawer remains usable through its exempt API.
 function showRegistrationBlocked() {
   currentRender = showRegistrationBlocked;
+  inAdminMode = false;
+  setNativeBack(null);
   hideDock();
-  document.body.classList.remove('theme-neon-tokyo');
+  renderTopActions(null);
+  setHeaderTitle(t('Личный кабинет'));
   appEl.textContent = '';
   const card = el('div', 'card');
   card.appendChild(el('h2', null, t('🛑 Вы не прошли автоматическую антиспам-проверку')));
@@ -2897,6 +3387,8 @@ let adminData = null;
 let adminActionCenter = null;
 let adminActionCenterError = '';
 let adminPaymentFilters = { days: 30, status: 'all', provider: 'all', kind: 'all', query: '', page: 1 };
+let activeAdminTab = 'overview';
+let activeAdminSettingsTab = 'all';
 
 // infraActionOpen tracks which Action Center infrastructure item is expanded
 // inline on the hub (one at a time). It survives in-place re-renders so a
@@ -2908,11 +3400,13 @@ let infraActionOpen = null; // { id, dueStatus: 'overdue' | 'soon' }
 let infraPanelServers = [];
 let infraPanelError = '';
 
-// showAdmin (re)loads the admin payloads and renders the admin hub.
+// showAdmin (re)loads the admin payloads and renders the compact 4-tab admin workspace.
 async function showAdmin() {
-  hideDock();
-  document.body.classList.add('theme-neon-tokyo');
-  showLoadingView('admin', t('⚙️ Админ-панель'), title => adminPageTop(title, showCabinet));
+  inAdminMode = true;
+  renderTopActions(cabinetData);
+  setHeaderTitle(t('Админ-панель'));
+  mountAdminDock(activeAdminTab);
+  showLoadingView('admin');
   try {
     [adminData, adminActionCenter] = await Promise.all([
       api('/api/admin'),
@@ -4476,6 +4970,8 @@ function adminSubTop() {
 }
 
 function adminPageTop(title, onBack) {
+  inAdminMode = true;
+  mountAdminDock(activeAdminTab);
   const wrap = backBar('', onBack || renderAdminHome);
   wrap.className = 'admin-heading';
   wrap.appendChild(el('div', 'admin-page-title', title));
@@ -4506,17 +5002,20 @@ const ADMIN_ICONS = {
 
 function adminNavSection(title, items) {
   const section = el('section', 'admin-section');
-  section.appendChild(el('div', 'admin-section-label', title));
+  if (title) section.appendChild(el('div', 'admin-section-label', title));
   const list = el('div', 'admin-nav');
   items.forEach(item => {
     const button = el('button', 'admin-nav-row');
-    const iconSpan = el('span', 'admin-nav-icon');
+    const iconSpan = el('span', 'admin-nav-icon' + (item.tone ? ' ' + item.tone : ''));
     iconSpan.appendChild(svg(item.icon));
     button.appendChild(iconSpan);
-    button.appendChild(el('span', 'admin-nav-label', item.label));
-    if (item.count) button.appendChild(el('span', 'admin-count', String(item.count)));
+    const copy = el('span', 'admin-nav-copy');
+    copy.appendChild(el('span', 'admin-nav-label', item.label));
+    if (item.sub) copy.appendChild(el('span', 'admin-nav-sub', item.sub));
+    button.appendChild(copy);
+    if (item.count) button.appendChild(el('span', 'admin-count' + (item.urgent ? ' urgent' : ''), String(item.count)));
     button.appendChild(el('span', 'admin-chevron', '›'));
-    button.onclick = item.action;
+    button.onclick = (event) => { haptic('select'); item.action(event); };
     list.appendChild(button);
   });
   section.appendChild(list);
@@ -4671,8 +5170,13 @@ function renderActionCenter(center) {
   if (!items.length) {
     const panel = el('div', 'action-center-panel');
     const empty = el('div', 'action-empty');
-    empty.appendChild(el('div', 'action-empty-title', t('Ничего срочного')));
-    empty.appendChild(el('div', 'action-empty-meta', t('Все ключевые очереди пусты.')));
+    const ic = el('span', 'action-empty-icon');
+    ic.appendChild(svg('M20 6L9 17l-5-5'));
+    empty.appendChild(ic);
+    const copy = el('div');
+    copy.appendChild(el('div', 'action-empty-title', t('Ничего срочного')));
+    copy.appendChild(el('div', 'action-empty-meta', t('Все ключевые очереди пусты.')));
+    empty.appendChild(copy);
     panel.appendChild(empty);
     section.appendChild(panel);
     return section;
@@ -4822,45 +5326,134 @@ function renderInfraActionDetail() {
   return box;
 }
 
-// renderAdminHome is the compact, grouped admin navigation hub.
-function renderAdminHome() {
+// ADMIN_TABS defines the compact 4-tab bottom dock for the admin workspace,
+// replacing the old 16-row scrolling menu with four focused surfaces.
+const ADMIN_TABS = [
+  { id: 'overview', icon: ADMIN_ICONS.activity, key: 'Обзор' },
+  { id: 'people', icon: ADMIN_ICONS.users, key: 'Люди' },
+  { id: 'finance', icon: ADMIN_ICONS.payments, key: 'Финансы' },
+  { id: 'system', icon: ADMIN_ICONS.sliders, key: 'Система' },
+];
+
+function adminPendingTotal(data) {
+  const d = data || {};
+  return (d.requests || []).length
+    + (d.gift_requests || []).length
+    + (d.invite_requests || []).length
+    + (d.trial_requests || []).length;
+}
+
+function adminSupportPendingCount() {
+  const items = (adminActionCenter && adminActionCenter.items) || [];
+  return items
+    .filter(item => item.target === 'support')
+    .reduce((sum, item) => sum + (Number(item.count) || 0), 0);
+}
+
+function mountAdminDock(activeId) {
+  const pendingOverview = adminPendingTotal(adminData);
+  const pendingSupport = adminSupportPendingCount();
+  dockEl.textContent = '';
+  ADMIN_TABS.forEach(tab => {
+    const active = tab.id === (activeId || activeAdminTab);
+    const b = el('button', 'dock-item' + (active ? ' active' : ''));
+    const ic = el('span', 'dock-icon');
+    ic.appendChild(svg(tab.icon));
+    b.appendChild(ic);
+    b.appendChild(el('span', 'dock-label', t(tab.key)));
+    const count = tab.id === 'overview' ? pendingOverview : (tab.id === 'people' ? pendingSupport : 0);
+    if (count > 0) b.appendChild(el('span', 'dock-badge', String(count)));
+    b.onclick = () => {
+      haptic('select');
+      renderAdminTab(tab.id);
+    };
+    dockEl.appendChild(b);
+  });
+  dockEl.hidden = false;
+  document.body.classList.add('has-dock');
+}
+
+function renderAdminQueueGrid(data) {
+  const section = el('section', 'admin-section');
+  section.appendChild(el('div', 'admin-section-label', t('Очередь заявок')));
+  const grid = el('div', 'admin-queue-grid');
+  [
+    { icon: ADMIN_ICONS.payments, tone: '', label: t('Оплаты'), count: (data.requests || []).length, action: showAdminPaymentRequests },
+    { icon: ADMIN_ICONS.gift, tone: 'tone-purple', label: t('Подарки'), count: (data.gift_requests || []).length, action: showAdminGiftRequests },
+    { icon: ADMIN_ICONS.userPlus, tone: 'tone-teal', label: t('Приглашения'), count: (data.invite_requests || []).length, action: showAdminInviteRequests },
+    { icon: ADMIN_ICONS.clock, tone: 'tone-amber', label: t('Триал'), count: (data.trial_requests || []).length, action: showAdminTrialRequests },
+  ].forEach(q => {
+    const tile = el('button', 'admin-queue-tile' + (q.count > 0 ? ' has-items' : ''));
+    const head = el('div', 'admin-queue-head');
+    const ic = el('span', 'admin-nav-icon' + (q.tone ? ' ' + q.tone : ''));
+    ic.appendChild(svg(q.icon));
+    head.appendChild(ic);
+    head.appendChild(el('span', 'admin-queue-num', String(q.count)));
+    tile.appendChild(head);
+    tile.appendChild(el('span', 'admin-queue-label', q.label));
+    tile.onclick = () => { haptic('select'); q.action(); };
+    grid.appendChild(tile);
+  });
+  section.appendChild(grid);
+  return section;
+}
+
+// renderAdminTab renders one of the four compact top-level admin tabs.
+function renderAdminTab(tabId) {
+  activeAdminTab = ADMIN_TABS.some(tab => tab.id === tabId) ? tabId : 'overview';
+  inAdminMode = true;
   currentRender = renderAdminHome;
   stopSupportPoll();
+  renderTopActions(cabinetData);
+  setNativeBack(showCabinet);
+
   const data = adminData || {};
   appEl.textContent = '';
-
   const shell = el('div', 'admin-shell');
-  shell.appendChild(adminPageTop(t('⚙️ Админ-панель'), showCabinet));
-  shell.appendChild(renderActionCenter(adminActionCenter || {}));
-  shell.appendChild(adminNavSection(t('Заявки'), [
-    { icon: ADMIN_ICONS.payments, label: t('Заявки на оплату'), count: (data.requests || []).length, action: showAdminPaymentRequests },
-    { icon: ADMIN_ICONS.gift, label: t('Заявки на подарки'), count: (data.gift_requests || []).length, action: showAdminGiftRequests },
-    { icon: ADMIN_ICONS.userPlus, label: t('Заявки на приглашения'), count: (data.invite_requests || []).length, action: showAdminInviteRequests },
-    { icon: ADMIN_ICONS.clock, label: t('Заявки на пробный период'), count: (data.trial_requests || []).length, action: showAdminTrialRequests },
-  ]));
-  shell.appendChild(adminNavSection(t('Тарифы и оплата'), [
-    { icon: ADMIN_ICONS.tag, label: t('Тарифы и реквизиты'), action: showAdminBilling },
-  ]));
-  const manageItems = [
-    { icon: ADMIN_ICONS.barChart, label: t('Статистика'), action: showAdminStats },
-    { icon: ADMIN_ICONS.list, label: t('Журнал действий'), action: showAdminAudit },
-    { icon: ADMIN_ICONS.server, label: t('Инфраструктура'), action: showAdminServers },
-    { icon: ADMIN_ICONS.sliders, label: t('Настройки'), action: showAdminSettings },
-    { icon: ADMIN_ICONS.archive, label: t('Резервная копия'), action: event => sendAdminBackup(event.currentTarget) },
-    { icon: ADMIN_ICONS.users, label: t('Управление пользователями'), action: showUserAdmin },
-    { icon: ADMIN_ICONS.ticket, label: t('Активные подарочные коды'), action: showAdminGiftCodes },
-    { icon: ADMIN_ICONS.megaphone, label: t('Рассылка'), action: showAdminBroadcast },
-    { icon: ADMIN_ICONS.chat, label: t('Чат поддержки'), action: showAdminSupport },
-    { icon: ADMIN_ICONS.chat, label: t('Обращения'), action: showAdminTickets },
-  ];
-  if (data.proxy_monitoring) {
-    manageItems.push({ icon: ADMIN_ICONS.activity, label: t('Состояние прокси'), action: showAdminProxyHealth });
-  }
-  shell.appendChild(adminNavSection(t('Управление'), manageItems));
-  appEl.appendChild(shell);
 
+  if (activeAdminTab === 'overview') {
+    setHeaderTitle(t('Обзор'));
+    shell.appendChild(renderActionCenter(adminActionCenter || {}));
+    shell.appendChild(renderAdminQueueGrid(data));
+  } else if (activeAdminTab === 'people') {
+    setHeaderTitle(t('Люди'));
+    shell.appendChild(adminNavSection(t('Пользователи и связь'), [
+      { icon: ADMIN_ICONS.users, tone: '', label: t('Управление пользователями'), sub: t('Поиск, подписки, лимиты и ручные оплаты'), action: showUserAdmin },
+      { icon: ADMIN_ICONS.chat, tone: 'tone-purple', label: t('Обращения'), sub: t('Открытые обращения пользователей'), action: showAdminTickets },
+      { icon: ADMIN_ICONS.chat, tone: 'tone-teal', label: t('Чат поддержки'), sub: t('Быстрый диалог из шторки поддержки'), count: adminSupportPendingCount(), action: showAdminSupport },
+      { icon: ADMIN_ICONS.megaphone, tone: 'tone-amber', label: t('Рассылка'), sub: t('Массовое сообщение подписчикам'), action: showAdminBroadcast },
+    ]));
+  } else if (activeAdminTab === 'finance') {
+    setHeaderTitle(t('Финансы'));
+    shell.appendChild(adminNavSection(t('Биллинг и аналитика'), [
+      { icon: ADMIN_ICONS.barChart, tone: 'tone-green', label: t('Статистика'), sub: t('Выручка, конверсия и история платежей'), action: showAdminStats },
+      { icon: ADMIN_ICONS.tag, tone: '', label: t('Тарифы и реквизиты'), sub: t('Цены, планы, пакеты трафика и реквизиты'), action: showAdminBilling },
+      { icon: ADMIN_ICONS.ticket, tone: 'tone-purple', label: t('Активные подарочные коды'), sub: t('Выданные и ожидающие активации коды'), action: showAdminGiftCodes },
+      { icon: ADMIN_ICONS.payments, tone: 'tone-amber', label: t('Заявки на оплату'), count: (data.requests || []).length, urgent: (data.requests || []).length > 0, action: showAdminPaymentRequests },
+    ]));
+  } else {
+    setHeaderTitle(t('Система'));
+    const sysItems = [
+      { icon: ADMIN_ICONS.server, tone: '', label: t('Инфраструктура'), sub: t('Серверы, сроки оплаты и курсы валют'), action: showAdminServers },
+      { icon: ADMIN_ICONS.sliders, tone: 'tone-purple', label: t('Настройки'), sub: t('Оплата, триал, рефералка, бэкапы и защита'), action: showAdminSettings },
+      { icon: ADMIN_ICONS.list, tone: 'tone-teal', label: t('Журнал действий'), sub: t('История изменений администраторов'), action: showAdminAudit },
+      { icon: ADMIN_ICONS.archive, tone: 'tone-green', label: t('Резервная копия'), sub: t('Отправить архив базы данных в чат с ботом'), action: event => sendAdminBackup(event.currentTarget) },
+    ];
+    if (data.proxy_monitoring) {
+      sysItems.splice(1, 0, { icon: ADMIN_ICONS.activity, tone: 'tone-amber', label: t('Состояние прокси'), sub: t('Мониторинг доступности узлов'), action: showAdminProxyHealth });
+    }
+    shell.appendChild(adminNavSection(t('Инфраструктура и сервис'), sysItems));
+  }
+
+  appEl.appendChild(shell);
+  mountAdminDock(activeAdminTab);
   statusEl.hidden = true;
   appEl.hidden = false;
+}
+
+// renderAdminHome restores the currently selected admin tab.
+function renderAdminHome() {
+  renderAdminTab(activeAdminTab);
 }
 
 async function sendAdminBackup(button) {
@@ -6236,21 +6829,58 @@ function showAdminTrialRequests() {
 
 function showAdminSettings(opts) {
   if (!opts || typeof opts !== 'object' || opts instanceof Event) opts = {};
+  if (opts.focus === 'registration_guard') activeAdminSettingsTab = 'access';
   currentRender = () => showAdminSettings(opts);
   const data = adminData || {};
   appEl.textContent = '';
   appEl.appendChild(adminPageTop(t('Настройки')));
-  appEl.appendChild(renderAdminScreenshotToggle(data));
+
+  const tabs = el('div', 'admin-settings-tabs');
+  tabs.setAttribute('role', 'tablist');
+  const groups = [
+    ['all', t('Все')],
+    ['payments', t('Оплата')],
+    ['access', t('Доступ')],
+    ['system', t('Система')],
+  ];
+  const cards = [];
+  const tagCard = (group) => {
+    const node = appEl.lastElementChild;
+    if (node) {
+      node.dataset.settingsGroup = group;
+      cards.push(node);
+    }
+  };
+  const applyGroupFilter = (group) => {
+    activeAdminSettingsTab = group;
+    tabs.querySelectorAll('.admin-settings-tab').forEach(b => {
+      b.classList.toggle('active', b.dataset.group === group);
+    });
+    cards.forEach(c => {
+      c.hidden = group !== 'all' && c.dataset.settingsGroup !== group;
+    });
+  };
+  groups.forEach(([id, label]) => {
+    const btn = el('button', 'admin-settings-tab' + (activeAdminSettingsTab === id ? ' active' : ''), label);
+    btn.dataset.group = id;
+    btn.onclick = () => { haptic('select'); applyGroupFilter(id); };
+    tabs.appendChild(btn);
+  });
+  appEl.appendChild(tabs);
+
+  appEl.appendChild(renderAdminScreenshotToggle(data)); tagCard('payments');
   const provider = renderAdminPaymentProvider(data);
-  if (provider) appEl.appendChild(provider);
-  appEl.appendChild(renderAdminSquad(data));
-  appEl.appendChild(renderAdminTrafficReset(data));
-  appEl.appendChild(renderAdminUpdates(data));
-  appEl.appendChild(renderAdminBackups(data));
-  appEl.appendChild(renderAdminTrial(data));
-  appEl.appendChild(renderAdminReferral(data));
-  appEl.appendChild(renderAdminExpiryDays(data));
-  appEl.appendChild(renderAdminRegistrationGuard(data));
+  if (provider) { appEl.appendChild(provider); tagCard('payments'); }
+  appEl.appendChild(renderAdminSquad(data)); tagCard('access');
+  appEl.appendChild(renderAdminTrafficReset(data)); tagCard('system');
+  appEl.appendChild(renderAdminUpdates(data)); tagCard('system');
+  appEl.appendChild(renderAdminBackups(data)); tagCard('system');
+  appEl.appendChild(renderAdminTrial(data)); tagCard('access');
+  appEl.appendChild(renderAdminReferral(data)); tagCard('access');
+  appEl.appendChild(renderAdminExpiryDays(data)); tagCard('system');
+  appEl.appendChild(renderAdminRegistrationGuard(data)); tagCard('access');
+
+  applyGroupFilter(activeAdminSettingsTab);
   statusEl.hidden = true;
   appEl.hidden = false;
   if (opts.focus === 'registration_guard') {

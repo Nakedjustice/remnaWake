@@ -469,11 +469,14 @@ button in `/me`). It shows linked profiles, status & expiry, the subscription
 link with one-tap copy, requisites, gift/invite summaries, profile registration,
 gift-code redemption, receipt upload, and Platega payment status checks. Users
 can pick a tariff and finish the complete renewal flow without leaving the Mini
-App. A 🇷🇺/🇬🇧 **language
-selector** (top right) defaults to the user's Telegram language (falling back to
-`BOT_LANG`) and remembers an explicit choice.
+App. A 🇷🇺/🇬🇧 **language selector** defaults to the user's Telegram language
+(falling back to `BOT_LANG`) and remembers an explicit choice. The UI uses an
+**adaptive light/dark theme** that follows Telegram's active color scheme with a
+quick header toggle and an `Auto / Light / Dark` picker in Settings.
 
-Admins also get a **Statistics** page with panel user totals, gift-code counts,
+The admin workspace is organized into a compact **4-tab bottom dock**
+(**Overview**, **People**, **Finance**, **System**) and includes a **Statistics**
+page with panel user totals, gift-code counts,
 and pending invites. Its payment report provides 7/30/90-day revenue,
 conversion and provider breakdowns, a daily trend, and searchable, paginated
 renewal history for P2P, Platega, and Telegram Stars. Gateway transaction IDs
