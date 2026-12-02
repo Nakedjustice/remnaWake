@@ -86,6 +86,7 @@ func TestWalletCabinetUIContract(t *testing.T) {
 		`stats-tabs`,
 		`stats-hero`,
 		`function hasNativeBack()`,
+		`button.admin-list-row`,
 	} {
 		if !strings.Contains(src, want) {
 			t.Fatalf("wallet cabinet UI contract is missing %q", want)
