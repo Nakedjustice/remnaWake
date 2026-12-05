@@ -93,3 +93,31 @@ func TestWalletCabinetUIContract(t *testing.T) {
 		}
 	}
 }
+
+// TestGostEditorialCabinetContract pins the ГОСТ Editorial / Neo-Swiss client
+// design tokens, drafting grid, analog ruler gauge, primary signal CTA,
+// hatched traffic bar, and quick connection strip.
+func TestGostEditorialCabinetContract(t *testing.T) {
+	body, err := staticFS.ReadFile("static/index.html")
+	if err != nil {
+		t.Fatalf("read embedded frontend: %v", err)
+	}
+	src := strings.ReplaceAll(string(body), "\r\n", "\n")
+	for _, want := range []string{
+		`--bg: #F3F0E8;`,
+		`--bg: #111317;`,
+		`--accent: #FF4D1A;`,
+		`--grid-line:`,
+		`--hatch-track:`,
+		`THEME_BG = { light: '#F3F0E8', dark: '#111317' }`,
+		`function buildGostRuler(`,
+		`gost-ruler-ticks`,
+		`gost-cta-renew`,
+		`conn-strip`,
+		`brand-slash`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Fatalf("GOST editorial cabinet contract is missing %q", want)
+		}
+	}
+}
